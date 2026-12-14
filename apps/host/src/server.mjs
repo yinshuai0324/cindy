@@ -6,6 +6,7 @@ import { createHostService } from './service.mjs';
 import { isOwnerScopedHostEvent } from './events.mjs';
 
 import { createServer } from 'node:http';
+import { createWebLogin } from './web-login.mjs';
 import { startLanWeb } from './lan-web.mjs';
 import { WebSocketServer } from 'ws';
 import fs from 'node:fs';
@@ -120,6 +121,7 @@ function serveWebApp(request, response, deps, urlPath) {
   if (relative === '/index.html') {
     const values = typeof deps.bootValues === 'function' ? deps.bootValues() : (deps.bootValues ?? {});
     const boot = JSON.stringify({ ...values, ...(deps.browserTrustDir && { rememberBrowser: true }),
+      ...(deps.createWebLoginFlow && deps.isCleanlySignedOutIdle?.() && { webLogin: true }),
       ...(deps.webDeviceControl === true && { webDeviceControl: true }),
       ...(deps.webDeviceControl === true && deps.setWebRemoteTerminal && { webRemoteTerminal: true }) }).replace(/</g, '\\u003c');
     const html = body.toString('utf8')
@@ -159,7 +161,11 @@ export function createHostServer(input) {
   let authDrain;
   const ownerRequestUnavailable = () => stopping || ownerPaused || !!logoutFlight || deps.isOwnerReady?.() === false;
   const cancelPendingAuth = () => authDrain ??= Promise.resolve().then(() => deps.cancelPendingAuth?.());
-  const unsubscribeSessions = deps.webAuth.onSessionRevoke?.(caller => deps.releaseAuthCaller?.(caller));
+  const browserLogin = createWebLogin(deps, () => !stopping && !ownerPaused && !logoutFlight);
+  const unsubscribeSessions = deps.webAuth.onSessionRevoke?.(caller => {
+    browserLogin.release(caller);
+    deps.releaseAuthCaller?.(caller);
+  });
   const log = deps.serverLog ?? createLogger('host-server');
   const signOutStep = (step, run) => {
     const warn = (error) => {
@@ -506,7 +512,7 @@ export function createHostServer(input) {
           send(response, 409, { error: 'owner_runtime_unavailable' }); return;
         }
         const origin = request.headers.origin;
-        const browser = trust && origin && /^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? '');
+        const browser = (trust || deps.createWebLoginFlow) && origin && /^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? '');
         if (url.pathname === '/web/challenge') {
           if (browser && deps.isStartupSettled?.() === false) { send(response, 409, { error: 'starting' }); return; }
           const challenge = browser && deps.webAuth.challenge(origin, body.publicKey);
@@ -547,6 +553,16 @@ export function createHostServer(input) {
           return;
         }
         serveWebApp(request, response, { ...deps, webDir: webRoot }, url.pathname);
+        return;
+      }
+
+      if (request.method === 'POST' && url.pathname.startsWith('/api/auth/web-login/')) {
+        if (!deps.webAuth.accepts(request.headers.cookie)) { send(response, 401, { error: 'unauthorized' }); return; }
+        const body = await readJson(request, 16384);
+        const login = await browserLogin.handle(url.pathname.slice('/api/auth/web-login/'.length), body, request.headers);
+        if (!login) { send(response, 403, { error: 'PERMISSION_DENIED' }); return; }
+        send(response, 200, login.body, { 'cache-control': 'no-store',
+          ...(login.session && { 'set-cookie': sessionCookie(viaLan, login.session) }) });
         return;
       }
 
@@ -956,6 +972,7 @@ export function createHostServer(input) {
   };
   const stopServer = async (nativeHandoff) => {
     stopping = true;
+    browserLogin.clear();
     deps.migrationProgress?.finish();
     deps.platformClient?.()?.close();
     for (const socket of platformSockets.clients) socket.terminate();
@@ -985,7 +1002,7 @@ export function createHostServer(input) {
     ownerPaused = false;
     authDrain = undefined;
   };
-  server.once('close', () => unsubscribeSessions?.());
+  server.once('close', () => { browserLogin.clear(); unsubscribeSessions?.(); });
   return Object.assign(server, { stopAccepting, freezeOwnerRequests, pauseOwnerRequests, resumeOwnerRequests });
 }
 

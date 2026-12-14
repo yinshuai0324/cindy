@@ -651,3 +651,25 @@ test('sidebar changes reach the Host as single operations, never as the page mir
   ]);
   assert.deepEqual(Array.from(b.api.sidebarSettings.loadSnapshot().hiddenProjectKeys), saved.hiddenProjectKeys);
 });
+
+test('web login renders actual providers, waits for the interactive action, and returns to the app', async () => {
+  const popup = { location: { replace: url => opened.push(url) }, close() { this.closed = true; } };
+  const opened = [];
+  const b = browser((url, body) => {
+    if (url === '/api/auth/web-login/state') return { success: true, state: { step: 'identifier', providers: { social: ['wechat'] } } };
+    if (url === '/api/auth/web-login/action' && body.action.providerOrConnectionId === 'wechat') {
+      return { attempt: 'attempt-1', browserUrl: 'https://auth.example.invalid/authorize' };
+    }
+    if (url === '/api/auth/web-login/wait' && body.attempt === 'attempt-1') return { success: true, state: { step: 'completed' } };
+    throw new Error('unexpected login request');
+  });
+  b.window.open = () => popup;
+  const state = await b.api.authGetLoginState();
+  assert.equal(state.state.providers.social[0], 'wechat');
+  await b.api.authDispatchLoginAction({ type: 'start-browser', providerOrConnectionId: 'wechat', kind: 'social', label: '微信' });
+  assert.equal(popup.opener, null);
+  assert.deepEqual(opened, ['https://auth.example.invalid/authorize']);
+  assert.equal(popup.closed, true);
+  assert.deepEqual(b.redirects, ['/']);
+  assert.ok(b.calls.every(call => call.credentials === 'same-origin'));
+});

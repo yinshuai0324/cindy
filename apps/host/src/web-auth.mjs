@@ -4,11 +4,14 @@ import { createHash, randomBytes } from 'node:crypto';
 export function createWebAuth({ now = Date.now, trust } = {}) {
   const codes = new Map();
   const sessions = new Map();
+  const pendingKeys = new Map();
   const revocations = new Set();
   const sessionRevocations = new Set();
+  const fromCookie = cookie => /(?:^|;\s*)cindy_host_web=([^;]+)/.exec(cookie ?? '')?.[1];
   const callerId = token => `web:${createHash('sha256').update(token).digest('hex')}`;
   function revokeSession(token) {
     if (!sessions.delete(token)) return;
+    pendingKeys.delete(token);
     for (const listener of sessionRevocations) listener(callerId(token));
   }
   function prune() {
@@ -24,8 +27,11 @@ export function createWebAuth({ now = Date.now, trust } = {}) {
     prune();
     const grant = codes.get(code);
     if (!grant || !codes.delete(code)) return null;
+    if (grant.owner !== trust?.owner()) return { session: null, remembered: false };
     const remembered = trust?.remember(grant.owner, origin, publicKey) ?? false;
-    return { session: issueSession(), remembered };
+    const session = issueSession();
+    if (origin && !grant.owner) pendingKeys.set(session, { origin, publicKey });
+    return { session, remembered };
   }
   return {
     pair() {
@@ -37,6 +43,20 @@ export function createWebAuth({ now = Date.now, trust } = {}) {
     },
     exchange(code) { return exchangeBrowser(code)?.session ?? null; },
     exchangeBrowser,
+    canLogin(cookie, origin) {
+      prune();
+      return Boolean(origin) && pendingKeys.get(fromCookie(cookie))?.origin === origin;
+    },
+    finishLogin(cookie, origin) {
+      prune();
+      const token = fromCookie(cookie);
+      const pending = pendingKeys.get(token);
+      if (!pending || pending.origin !== origin || !sessions.has(token)) return;
+      trust?.remember(trust.owner(), origin, pending.publicKey);
+      codes.clear();
+      for (const other of sessions.keys()) revokeSession(other);
+      return issueSession();
+    },
     challenge(origin, key) { return trust?.challenge(origin, key) ?? null; },
     resume(origin, proof) {
       prune();
@@ -44,14 +64,13 @@ export function createWebAuth({ now = Date.now, trust } = {}) {
     },
     accepts(cookie) {
       prune();
-      const match = /(?:^|;\s*)cindy_host_web=([^;]+)/.exec(cookie ?? '');
-      if (!match) return false;
-      return sessions.has(match[1]);
+      const token = fromCookie(cookie);
+      return sessions.has(token) && !(pendingKeys.has(token) && trust?.owner());
     },
     caller(cookie) {
       prune();
-      const match = /(?:^|;\s*)cindy_host_web=([^;]+)/.exec(cookie ?? '');
-      return match && sessions.has(match[1]) ? callerId(match[1]) : null;
+      const token = fromCookie(cookie);
+      return sessions.has(token) ? callerId(token) : null;
     },
     onRevoke(listener) { revocations.add(listener); return () => revocations.delete(listener); },
     onSessionRevoke(listener) { sessionRevocations.add(listener); return () => sessionRevocations.delete(listener); },
@@ -95,8 +114,8 @@ export function buildConnectScript(remember) {
       else location.replace('/');
     })
     .catch(() => {
-      status.textContent = zh ? '请在运行 Host 的电脑上打开 Cindy Host 配对入口，或执行 pnpm host:open。'
-        : 'Open a fresh pairing link on the Host computer using pnpm host:open.';
+      status.textContent = zh ? '请在运行 Host 的终端执行 cindy-host pair，用新链接配对。'
+        : 'Run cindy-host pair on the Host computer and open the new pairing link.';
     });
 })();`;
 }

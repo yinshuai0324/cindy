@@ -129,6 +129,49 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     return text ? JSON.parse(text) : null;
   }
 
+  const loginPath = '/api/auth/web-login/';
+  async function browserLoginState() {
+    const result = await requestHost(loginPath + 'state', {});
+    if (boot.webLogin && connectionState.status !== 'connected') {
+      connectionState = { status: 'connected', connection: 1, recovery: 0 };
+      emit('hostConnection.onStateChanged', connectionState);
+    }
+    return result;
+  }
+
+  async function dispatchBrowserLogin(action) {
+    let popup;
+    let fallback;
+    if (action?.type === 'start-browser') {
+      popup = window.open('about:blank', '_blank');
+      if (popup) popup.opener = null;
+    }
+    try {
+      let result = await requestHost(loginPath + 'action', { action });
+      if (result?.browserUrl) {
+        const url = new URL(result.browserUrl);
+        if (url.protocol !== 'https:' || !result.attempt) throw new Error('BROWSER_OPEN_FAILED');
+        if (popup && !popup.closed) {
+          popup.location.replace(url.href);
+        } else {
+          fallback = document.createElement('a');
+          fallback.href = url.href;
+          fallback.rel = 'noopener noreferrer';
+          fallback.target = '_blank';
+          fallback.textContent = navigator.language.startsWith('zh') ? '打开官方授权页' : 'Open sign-in page';
+          fallback.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);padding:12px 22px;background:#30343a;color:white;border-radius:24px;z-index:2147483647';
+          document.body.appendChild(fallback);
+        }
+        result = await requestHost(loginPath + 'wait', { attempt: result.attempt });
+      }
+      if (result?.success && result.state?.step === 'completed') location.replace('/');
+      return result;
+    } finally {
+      fallback?.remove();
+      popup?.close();
+    }
+  }
+
   const rpc = (path, args) => requestHost(`/api${path}`, args);
   const hostChannels = createHostChannelHandlers(requestHost);
 
@@ -540,7 +583,13 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'localDb.ensureReady': () => ({ ready: true }),
     'authEnterLocal': () => unsupported('authEnterLocal'),
     'authExitLocal': () => routes['authInitialize'](),
-    'authGetLoginState': () => ({ success: true, state: { step: 'entry' } }),
+    'openExternal': ([url]) => {
+      if (!/^https:\/\/cindy\.(?:cn|app)\/(?:terms|privacy)$/.test(url)) return unsupported('openExternal');
+      window.open(url, '_blank', 'noopener,noreferrer');
+    },
+    'authGetLoginState': browserLoginState,
+    'authDispatchLoginAction': ([action]) => dispatchBrowserLogin(action),
+    'authGetCaptchaChallengeUrl': () => requestHost(loginPath + 'captcha', {}),
     'authInitialize': () => hostChannels['auth.getState'](),
     'authRefresh': () => hostChannels['auth.refresh'](),
     'checkEnvironment': () => {
@@ -1002,7 +1051,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   const signedInRealm = (state) => (state?.authenticated === true ? state.realm ?? null : null);
   let connectionState = { status: 'connecting', connection: 0, recovery: 0 };
   function ensureEventStream() {
-    if (eventConnection) return;
+    if (eventConnection || boot.webLogin) return;
     eventConnection = startHostEventStream({
       confirmations: true,
       open: async (query, signal) => {

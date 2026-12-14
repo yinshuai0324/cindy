@@ -114,7 +114,7 @@ import {
 import { readGhostSkillProjectionBoundaryState } from '../../desktop/src/main/authBoundaryQuarantine.ts';
 import { readStoredActiveAccountFromVault } from '../../desktop/src/main/authAccountVaultCore.ts';
 import { createHostAccountSwitcher } from './auth/account-switch.ts';
-import { createHostLoginFlow } from './auth/login-flow.ts';
+import { createHostLoginFlow, type HostLoginFlowDeps } from './auth/login-flow.ts';
 import { resolveHostStartupOwner } from './auth/startup-owner.ts';
 import {
   hasLocalModeTransition, isHostOwnerReady, isHostRuntimeLivenessOpen, LOCAL_PROFILE_DATA_OWNER_ID, readsLocalStartup,
@@ -4001,6 +4001,20 @@ const serverDeps = {
   subagentRuns: subagentReads,
   token: apiToken,
   lan: lanOptions(process.env),
+  createWebLoginFlow: (browser: { current: () => boolean; openBrowser: HostLoginFlowDeps['openBrowser'] }) =>
+    createHostLoginFlow({
+      buildRegion: hostPackageRegion(),
+      isProfileHeld: checkHostProfileHeldForAuth,
+      createAuthClient: createHostAuthClient,
+      getEndpoints: (realm) => readAuthEndpoints(realm),
+      openBrowser: browser.openBrowser,
+      completeLogin: async input => {
+        if (!browser.current() || !serverDeps.isCleanlySignedOutIdle() || activeOwner !== null) {
+          throw new Error('AUTH_FLOW_SUPERSEDED');
+        }
+        await accountSwitcher.adoptCompletedLogin(input);
+      },
+    }),
   browserTrustDir: process.env.CINDY_HOST_REMEMBER_BROWSER === '1' ? profileDir : undefined,
   webDeviceControl: process.env.CINDY_HOST_WEB_DEVICE_CONTROL === '1',
   setWebRemoteTerminal: allowRemoteTerminal ? async (enabled: boolean) => {
