@@ -302,6 +302,77 @@ test('initializing auth preserves the actual Host auth verdict', async () => {
   }
 });
 
+test('model preferences use the Host generation synchronously at boot and after auth initialization', async () => {
+  const boot = { auth: { ownerId: 'owner', ownerGeneration: 2 } };
+  const b = browser(() => ({ authenticated: true, dataOwnerId: 'owner', ownerGeneration: 7 }),
+    `window.__cindyBoot = ${JSON.stringify(boot)};\n${source}`);
+  const claim = b.api.maker.claimLegacyModelVisibilityOwner;
+  assert.equal(claim().ownerGeneration, 2);
+  assert.equal(b.api.sidebarSettings.loadSnapshot().ownerGeneration, 2);
+  assert.equal(claim().canWriteOwnerScoped, true);
+  assert.equal(claim().canInitialize, false);
+  await b.api.authInitialize();
+  assert.equal(claim().ownerGeneration, 7);
+  assert.equal(b.api.sidebarSettings.loadSnapshot().ownerGeneration, 7);
+  assert.deepEqual(b.calls.map(call => call.url), ['/api/auth/state']);
+});
+
+test('model preference snapshots follow reconnect, sign-out and sign-in before notifying listeners', async () => {
+  const frames = [
+    { seq: 1, type: 'auth_changed', authenticated: false, dataOwnerId: null, ownerGeneration: 3 },
+    { seq: 2, type: 'auth_changed', authenticated: true, dataOwnerId: 'next', ownerGeneration: 4 },
+  ];
+  const first = Promise.withResolvers();
+  let reads = 0;
+  const b = browser(url => {
+    if (url !== '/api/auth/state') return {};
+    return ++reads === 1 ? first.promise : { authenticated: true, dataOwnerId: 'owner', ownerGeneration: 2 };
+  }, source, () => new Response(new ReadableStream({ start(controller) {
+    controller.enqueue(new TextEncoder().encode(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('')));
+  } })));
+  const claim = b.api.maker.claimLegacyModelVisibilityOwner;
+  assert.equal(claim().canWriteOwnerScoped, false);
+  const pending = b.api.authInitialize();
+  const seen = [];
+  b.api.onAuthStateChange(() => {
+    const current = claim();
+    seen.push([current.dataOwnerId, current.ownerGeneration, current.canWriteOwnerScoped]);
+  });
+  for (let n = 0; n < 40; n++) await Promise.resolve();
+  first.resolve({ authenticated: true, dataOwnerId: 'owner', ownerGeneration: 2 });
+  await pending;
+  assert.deepEqual(seen, [['owner', 2, true], [null, 3, false], ['next', 4, true]]);
+  assert.equal(claim().dataOwnerId, 'next');
+  assert.equal(claim().ownerGeneration, 4);
+});
+
+test('browser provider order starts from the full Host list and saves only explicit changes for the current owner', async () => {
+  const auth = { ownerId: 'first', ownerGeneration: 2 };
+  const snapshot = { dataOwnerId: 'first', ownerGeneration: 2, providerOrder: ['b'],
+    providers: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] };
+  const storage = new Map();
+  const b = browser(url => url === '/api/providers' ? snapshot : { authenticated: true, ...snapshot },
+    `window.__cindyBoot = ${JSON.stringify({ auth })};\n${source}`);
+  b.window.localStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) };
+  const order = async () => Array.from((await b.api.maker.listProviders()).providerOrder);
+  assert.deepEqual(await order(), ['b', 'a', 'c']);
+  assert.equal(storage.size, 0);
+  const save = b.api.maker.setProviderOrder;
+  await assert.rejects(save('first', 1, ['a', 'b']));
+  await assert.rejects(save('first', 2, ['a', 'missing']));
+  assert.equal(storage.size, 0);
+  assert.equal((await save('first', 2, ['c', 'b'])).ok, true);
+  assert.deepEqual(await order(), ['c', 'a', 'b']);
+  snapshot.dataOwnerId = 'second';
+  snapshot.ownerGeneration = 3;
+  await b.api.authInitialize();
+  await assert.rejects(save('first', 2, ['b', 'c']));
+  assert.deepEqual(await order(), ['b', 'a', 'c']);
+  assert.ok(b.calls.every(call => ['/api/providers', '/api/auth/state'].includes(call.url)));
+  b.window.localStorage.setItem = () => { throw new Error('No space'); };
+  await assert.rejects(save('second', 3, ['a', 'b']), /No space/);
+});
+
 test('active task queries retain their options object', async () => {
   const b = browser(() => ({ format: 'active-sessions-v2', sessions: [] }));
   const result = await b.api.maker.listActive({ includeRemote: false });

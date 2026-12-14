@@ -3,6 +3,7 @@ import { startHostEventStream } from '@cindy/maker-shared/host-event-stream';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import { TAPDB_EVENT_URL_BY_REGION } from '../desktop/src/shared/endpoints.ts';
+import { applyProviderOrderIds, mergeVisibleProviderOrder, normalizeProviderOrder } from '../desktop/src/shared/providerOrder.ts';
 import { connectBrowser } from './browser-pairing.mjs';
 import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
 
@@ -66,7 +67,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
 
   const pending = new Map();
 
-  const boot = window.__cindyBoot ?? {};
+  const boot = window.__cindyBoot ??= {};
   installAnalyticsRegionGuard({
     target: window,
     eventUrlByRegion: TAPDB_EVENT_URL_BY_REGION,
@@ -82,8 +83,24 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   };
   const ownerStamp = () => ({
     dataOwnerId: boot.auth?.ownerId ?? null,
-    ownerGeneration: 1,
+    ownerGeneration: boot.auth?.ownerGeneration ?? 0,
   });
+  function applyHostAuth(state) {
+    if (boot.auth?.ownerId !== state.dataOwnerId || boot.auth?.ownerGeneration !== state.ownerGeneration) {
+      syncSnapshots.delete('maker.claimLegacyModelVisibilityOwner\u0000[]');
+      syncSnapshots.delete('sidebarSettings.loadSnapshot\u0000[]');
+    }
+    boot.auth = {
+      user: state.user, ownerId: state.dataOwnerId, ownerGeneration: state.ownerGeneration,
+      realm: signedInRealm(state),
+    };
+  }
+  async function initializeAuth() {
+    const previous = boot.auth;
+    const state = await hostChannels['auth.getState']();
+    if (previous === boot.auth || state.ownerGeneration > boot.auth?.ownerGeneration) applyHostAuth(state);
+    return state;
+  }
   const pinnedOrder = () => Array.from(settingsMirror.sidebar.pinnedOrder ?? []);
   function saveSidebar(change) {
     return rpc('/settings/sidebar/set', { value: { ...change, dataOwnerId: ownerStamp().dataOwnerId } }).then((saved) => {
@@ -174,6 +191,36 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
 
   const rpc = (path, args) => requestHost(`/api${path}`, args);
   const hostChannels = createHostChannelHandlers(requestHost);
+  const orderKey = ownerId => `cindy:web:provider-order:v1:${bytesToHex(sha256(ownerId))}`;
+  async function browserProviders() {
+    const snapshot = await hostChannels['maker.listProviders']();
+    const { dataOwnerId, ownerGeneration } = ownerStamp();
+    if (!dataOwnerId || snapshot.dataOwnerId !== dataOwnerId || snapshot.ownerGeneration !== ownerGeneration) return snapshot;
+    const ids = snapshot.providers.map(provider => provider.id);
+    const base = applyProviderOrderIds(ids, snapshot.providerOrder ?? []);
+    let saved = [];
+    try {
+      saved = normalizeProviderOrder(JSON.parse(window.localStorage.getItem(orderKey(dataOwnerId))));
+    } catch {}
+    const available = new Set(ids);
+    return { ...snapshot, providerOrder: mergeVisibleProviderOrder(base, saved.filter(id => available.has(id))) };
+  }
+  async function setBrowserProviderOrder([ownerId, generation, ids]) {
+    const catalog = await browserProviders();
+    const current = ownerStamp();
+    if (!ownerId || ownerId !== current.dataOwnerId || generation !== current.ownerGeneration
+      || ownerId !== catalog.dataOwnerId || generation !== catalog.ownerGeneration) throw new Error('OWNER_CHANGED');
+    const order = catalog.providerOrder;
+    const available = new Set(order);
+    const normalized = normalizeProviderOrder(ids);
+    if (!normalized.length || normalized.length !== ids.length || normalized.some(id => !available.has(id))) {
+      throw new Error('INVALID_PROVIDER_ORDER');
+    }
+    const next = mergeVisibleProviderOrder(order, normalized);
+    window.localStorage.setItem(orderKey(ownerId), JSON.stringify(next));
+    emit('maker.onProvidersChanged');
+    return { ok: true };
+  }
 
   let deviceState;
   let deviceQueue = Promise.resolve();
@@ -377,6 +424,8 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       window.open(url.href, '_blank', 'noopener,noreferrer');
     },
     ...hostChannels,
+    'maker.listProviders': browserProviders,
+    'maker.setProviderOrder': setBrowserProviderOrder,
     'hostConnection.retry': () => eventConnection?.reconnect(),
     'logToMain': (args) => {
       const [, scope, message] = args ?? [];
@@ -500,9 +549,9 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'maker.setThinkingEnabled': (args) => rpc('/sessions/set-thinking-enabled', { sessionId: args?.[0], enabled: args?.[1] }),
     'maker.listDesktopCommands': () => ({ success: true, commands: STATIC.emptyList }),
     'maker.claimLegacyModelVisibilityOwner': () => ({
-      dataOwnerId: window.__cindyBoot?.auth?.ownerId ?? null,
-      ownerGeneration: 1,
-      canWriteOwnerScoped: Boolean(window.__cindyBoot?.auth?.ownerId),
+      ...ownerStamp(),
+      canWriteOwnerScoped: Boolean(boot.auth?.ownerId) && Number.isSafeInteger(boot.auth.ownerGeneration)
+        && boot.auth.ownerGeneration >= 0,
       claimed: false,
       claimedByOtherOwner: false,
       canInitialize: false,
@@ -590,7 +639,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'authGetLoginState': browserLoginState,
     'authDispatchLoginAction': ([action]) => dispatchBrowserLogin(action),
     'authGetCaptchaChallengeUrl': () => requestHost(loginPath + 'captcha', {}),
-    'authInitialize': () => hostChannels['auth.getState'](),
+    'authInitialize': initializeAuth,
     'authRefresh': () => hostChannels['auth.refresh'](),
     'checkEnvironment': () => {
       const harness = window.__cindyBoot?.harness ?? {};
@@ -1064,7 +1113,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       beforeEvents: async (signal) => {
         const auth = await requestHost('/api/auth/state', null, 'POST', signal);
         if (signal.aborted) return;
-        (window.__cindyBoot ??= {}).auth = { user: auth.user, ownerId: auth.dataOwnerId, realm: signedInRealm(auth) };
+        applyHostAuth(auth);
         emit('onAuthStateChange', auth);
       },
       onState: (state) => {
@@ -1075,7 +1124,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
         (window.__hostEvents ??= []).push(parsed);
         if (window.__hostEvents.length > 200) window.__hostEvents.shift();
         if (parsed.type === 'auth_changed') {
-          (window.__cindyBoot ??= {}).auth = { user: parsed.user, ownerId: parsed.dataOwnerId, realm: signedInRealm(parsed) };
+          applyHostAuth(parsed);
           emit('onAuthStateChange', parsed);
         } else if (parsed.type === 'interaction_request') {
           emit('maker.onInteractionRequest', { sessionId: parsed.sessionId, request: parsed.request });

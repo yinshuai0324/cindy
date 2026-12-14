@@ -4034,7 +4034,7 @@ const serverDeps = {
       harness: harnessBinaries.status(),
       optionalAgents: process.env.CINDY_HOST_OPTIONAL_AGENTS === '1',
       auth: account.authenticated && accountUser
-        ? { user: accountUser, ownerId: runtime.owner, realm: account.realm }
+        ? { user: accountUser, ownerId: runtime.owner, ownerGeneration: getActiveAppSession().generation, realm: account.realm }
         : {},
       appearance: profile.appearance,
       layout: profile.layout,
