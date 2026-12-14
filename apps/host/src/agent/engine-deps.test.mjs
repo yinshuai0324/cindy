@@ -347,6 +347,31 @@ test('Claude Code and Codex take the install that reports the highest version, a
   }
 });
 
+test('explicit CLI paths take precedence and a bad override never selects another install', { timeout: TEST_TIMEOUT_MS }, async t => {
+  const profile = binaryProfile(t);
+  const installed = installEngine(profile, 'claude-code', '1.0.0', '1.0.0');
+  const unavailable = [];
+  const binaries = createHostHarnessBinaries({
+    userDataDir: () => profile,
+    harnessRoot: () => path.join(profile, 'no-bundled'),
+    configuredPaths: { codex: process.execPath, 'claude-code': path.join(profile, 'missing') },
+    onUnavailable: (kind, error) => unavailable.push([kind, error]),
+  });
+  assert.deepEqual(binaries.status(), { 'claude-code': false, codex: false, pi: false });
+  assert.deepEqual(await binaries.resolve(), { 'claude-code': null, codex: process.execPath, pi: null });
+  assert.deepEqual(unavailable, [['claude-code', 'configured_binary_invalid']]);
+  assert.deepEqual(binaries.status(), { 'claude-code': false, codex: true, pi: false });
+  assert.equal(binaries.selectedPath('codex'), process.execPath);
+  for (const kind of ['codex', 'claude-code']) {
+    const options = { userDataDir: profile, bundledCandidates: [installed] };
+    assert.deepEqual(await resolveHarnessBinaryPath(kind, { ...options, configuredPath: process.execPath }), { binaryPath: process.execPath });
+    for (const configuredPath of ['', 'relative/cli', profile]) {
+      assert.deepEqual(await resolveHarnessBinaryPath(kind, { ...options, configuredPath }),
+        { binaryPath: null, error: 'configured_binary_invalid' });
+    }
+  }
+});
+
 test('once the engines are chosen, an invalid Pi selection is not reported ready', { timeout: TEST_TIMEOUT_MS, skip: binarySkip }, async t => {
   const profile = binaryProfile(t);
   installEngine(profile, 'pi', PI_B, '0.72.0');

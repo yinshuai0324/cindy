@@ -753,6 +753,10 @@ const sharedGlobalSkills = createHostSharedGlobalSkills({
 const harnessBinaries = createHostHarnessBinaries({
   userDataDir: () => resolveHostDataDir(),
   harnessRoot: () => hostRuntimeLayout().harnessRoot,
+  configuredPaths: {
+    codex: process.env.CINDY_HOST_CODEX_BIN,
+    'claude-code': process.env.CINDY_HOST_CLAUDE_BIN,
+  },
   onUnavailable: (kind, error) => hostLog.warn('harness binary unavailable', { kind, error }),
 });
 
