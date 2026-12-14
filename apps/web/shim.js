@@ -87,6 +87,8 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   });
   function applyHostAuth(state) {
     if (boot.auth?.ownerId !== state.dataOwnerId || boot.auth?.ownerGeneration !== state.ownerGeneration) {
+      selfDevice = undefined;
+      selfRead = undefined;
       syncSnapshots.delete('maker.claimLegacyModelVisibilityOwner\u0000[]');
       syncSnapshots.delete('sidebarSettings.loadSnapshot\u0000[]');
     }
@@ -227,6 +229,46 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   let deviceRead;
   let deviceTimer;
   let deviceClosed = false;
+  let selfDevice;
+  let selfRead;
+  let selfQueue = Promise.resolve();
+
+  function requestSelfDevice(change) {
+    const { dataOwnerId, ownerGeneration } = ownerStamp();
+    const current = () => !deviceClosed && boot.webDeviceControl && dataOwnerId
+      && boot.auth?.ownerId === dataOwnerId && boot.auth.ownerGeneration === ownerGeneration;
+    const task = selfQueue.then(async () => {
+      if (!current()) throw new Error('Device identity unavailable');
+      if (change && (!selfDevice || selfDevice.dataOwnerId !== dataOwnerId || selfDevice.ownerGeneration !== ownerGeneration
+        || selfDevice.deviceId !== change.deviceId || (change.name !== null && typeof change.name !== 'string'))) {
+        throw new Error('Read the current device before renaming it');
+      }
+      const result = await rpc('/device-link/self', {
+        dataOwnerId, ...(change && { ...change, instanceId: selfDevice.instanceId, ownerGeneration }),
+      });
+      if (!current() || !result?.instanceId || result.ownerGeneration !== ownerGeneration) throw new Error('Stale device');
+      const device = result.device;
+      if (change) {
+        if (result.instanceId !== selfDevice.instanceId || device?.deviceId !== change.deviceId
+          || typeof device.name !== 'string' || !device.name.trim()) throw new Error('Invalid device name response');
+        return device;
+      }
+      if (device && (!device.isSelf || !device.deviceId || typeof device.name !== 'string')) throw new Error('Invalid device');
+      selfDevice = device && { deviceId: device.deviceId, dataOwnerId, ownerGeneration, instanceId: result.instanceId };
+      return { devices: device ? [device] : [] };
+    });
+    selfQueue = task.catch(() => {});
+    return task;
+  }
+
+  function listWebDevices() {
+    if (!boot.webDeviceControl || !boot.auth?.ownerId) return STATIC.deviceLinkDevices;
+    if (!selfRead) {
+      const task = requestSelfDevice().finally(() => { if (selfRead === task) selfRead = undefined; });
+      selfRead = task;
+    }
+    return selfRead;
+  }
 
   function pollDeviceState() {
     clearTimeout(deviceTimer);
@@ -608,7 +650,11 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       deviceRead = undefined;
       return requestDeviceState({ remoteTerminalEnabled });
     },
-    'deviceLink.listDevices': () => STATIC.deviceLinkDevices,
+    'deviceLink.listDevices': listWebDevices,
+    'deviceLink.renameDevice': ([deviceId, name]) => {
+      selfRead = undefined;
+      return requestSelfDevice({ deviceId, name });
+    },
     'deviceLink.getPeerLinks': () => STATIC.deviceLinkPeerLinks,
     'deviceLink.mirrorCache.getSessionList': () => STATIC.emptyList,
     'deviceLink.mirrorCache.putSessionList': () => undefined,

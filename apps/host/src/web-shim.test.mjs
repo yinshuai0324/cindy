@@ -235,6 +235,34 @@ test('the web switch fails closed on invalid inputs, a rejected write or a stale
   assert.equal(b.calls.length, 2);
 });
 
+test('browser rename requires the listed self, preserves null resets and rejects failures and account changes', async () => {
+  const boot = { webDeviceControl: true, auth: { ownerId: 'owner', ownerGeneration: 2 } };
+  const device = { deviceId: 'self', isSelf: true, name: 'Default' };
+  const b = browser((url, body) => {
+    if (url === '/api/auth/state') return { dataOwnerId: 'other', ownerGeneration: 3, authenticated: true };
+    if (body.name === 'fail') return new Response('{}', { status: 409 });
+    if ('name' in body) device.name = body.name ?? 'Default';
+    return { instanceId: 'host', ownerGeneration: 2, device };
+  }, `window.__cindyBoot = ${JSON.stringify(boot)};\n${source}`);
+  const api = b.api.deviceLink;
+  await assert.rejects(api.renameDevice('self', 'new'));
+  const [a, c] = await Promise.all([api.listDevices(), api.listDevices()]);
+  assert.equal(a.devices[0].name, 'Default');
+  assert.equal(c.devices[0].isSelf, true);
+  await assert.rejects(api.renameDevice('other', 'oops'));
+  assert.equal(b.calls.length, 1);
+  assert.equal((await api.renameDevice('self', 'Ubuntu')).name, 'Ubuntu');
+  assert.deepEqual(b.calls[1].body, { dataOwnerId: 'owner', deviceId: 'self', instanceId: 'host', ownerGeneration: 2, name: 'Ubuntu' });
+  await assert.rejects(api.renameDevice('self', 'fail'), { code: 'HTTP_409' });
+  assert.equal((await api.listDevices()).devices[0].name, 'Ubuntu');
+  assert.equal((await api.renameDevice('self', null)).name, 'Default');
+  assert.equal(b.calls.at(-1).body.name, null);
+  assert.ok(b.calls.every(call => call.url === '/api/device-link/self'));
+  await b.api.authInitialize();
+  await assert.rejects(api.renameDevice('self', 'stale'));
+  assert.equal(b.calls.at(-1).url, '/api/auth/state');
+});
+
 test('browser device management can poll an empty peer link snapshot without desktop IPC', async () => {
   const b = browser();
   for (let i = 0; i < 2; i++) {

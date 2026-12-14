@@ -12,6 +12,7 @@ import { createPlatformClientBridge } from './platform/client-bridge.ts';
 import { createHostPlatformRpc } from '@cindy/maker-shared/host-platform-rpc';
 
 import { createHostServer } from './server.mjs';
+import { createWebSelfDevice } from './server-api.ts';
 import { HOST_IM_STATUS_INVALIDATED } from '../../desktop/src/shared/imClientControl.ts';
 import { pinMaintenanceControl, publishHostEndpoint, readHostProcessStatus } from './control.mjs';
 import Database from 'better-sqlite3';
@@ -820,6 +821,67 @@ test('the paired terminal preference is separately gated and never accepts termi
   assert.deepEqual(writes, [true, false]);
   webAuth.clear();
   assert.equal((await post(on)).status, 401);
+});
+
+test('paired web device naming exposes only self and changes the current account display name through Device Link', async t => {
+  const webAuth = createWebAuth();
+  const cookie = 'cindy_host_web=' + webAuth.exchange(webAuth.pair());
+  const headers = { host: '127.0.0.1:3456', origin: 'http://127.0.0.1:3456', 'content-type': 'application/json', cookie };
+  const owner = { dataOwnerId: 'owner', ownerGeneration: 2 };
+  const deviceId = 'host-abc';
+  const self = { deviceId, name: '', selfName: 'Default', platform: 'linux', appVersion: '1', lastSeenAt: null,
+    online: true, busy: false, remoteControlEnabled: false, privateField: 'hidden' };
+  const writes = [];
+  let held = false;
+  let beforeDispatch = () => {};
+  const upstream = async (path, options) => {
+    assert.equal(options.baseUrl, 'https://relay.invalid');
+    assert.equal(options.redactErrorDetails, true);
+    beforeDispatch();
+    options.beforeDispatch();
+    if (!options.method) {
+      assert.equal(path, '/api/device-link/devices');
+      return { devices: [{ deviceId: 'peer', name: 'Private peer' }, self] };
+    }
+    writes.push([options.method, path, options.body]);
+    self.name = options.body.name ?? self.selfName;
+    return { deviceId, name: self.name, privateField: 'hidden' };
+  };
+  const deps = { webAuth, instanceId: 'instance', isOwnerReady: () => true, readSessionOwnerStamp: () => owner,
+    webSelfDevice: () => createWebSelfDevice(upstream, 'https://relay.invalid', deviceId, () => {
+      if (held) throw new Error('held');
+    }) };
+  const closed = await withServer(t, deps);
+  const request = await withServer(t, { ...deps, webDeviceControl: true });
+  const post = (body, overrides = {}, run = request, path = '/api/device-link/self') =>
+    run(path, { method: 'POST', headers: { ...headers, ...overrides }, body: JSON.stringify(body) });
+  const read = { dataOwnerId: owner.dataOwnerId };
+  const change = { ...owner, deviceId, instanceId: 'instance', name: '  我的 Ubuntu  ' };
+  assert.equal((await post(read, {}, closed)).status, 403);
+  assert.equal((await post(change, { cookie: '' })).status, 401);
+  assert.equal((await post(change, { origin: 'https://other.invalid' })).status, 403);
+  assert.equal((await post(change, {}, request, '/api/device-link/control')).status, 400);
+  assert.equal((await post({ ...owner, instanceId: 'instance', enabled: true })).status, 400);
+  for (const name of ['', 0, '   ', 'a\nb', 'x'.repeat(65), {}, undefined]) {
+    assert.equal((await post({ ...change, name })).status, 400);
+  }
+  for (const stale of [{ dataOwnerId: 'other' }, { ownerGeneration: 1 }, { instanceId: 'old' }, { deviceId: 'peer' }]) {
+    assert.equal((await post({ ...change, ...stale })).status, 409);
+  }
+  assert.deepEqual((await post(read)).body, { instanceId: 'instance', ownerGeneration: 2,
+    device: { deviceId, name: 'Default', platform: 'linux', appVersion: '1', lastSeenAt: null,
+      isSelf: true, online: true, busy: false, remoteControlEnabled: false, controlEnabled: true } });
+  held = true;
+  assert.equal((await post(change)).status, 409);
+  held = false;
+  assert.deepEqual(writes, []);
+  assert.deepEqual((await post(change)).body.device, { deviceId, name: '我的 Ubuntu' });
+  assert.equal((await post(read)).body.device.name, '我的 Ubuntu');
+  assert.equal((await post({ ...change, name: null })).body.device.name, 'Default');
+  beforeDispatch = () => { owner.ownerGeneration++; };
+  assert.equal((await post(change)).status, 409);
+  assert.deepEqual(writes, [['PATCH', '/api/device-link/devices/host-abc', { name: '我的 Ubuntu' }],
+    ['PATCH', '/api/device-link/devices/host-abc', { name: null }]]);
 });
 
 test('paired web controls are opt-in, same-origin and bound to a current Host and account', async t => {

@@ -53,7 +53,7 @@ function sessionCookie(viaLan, value) {
   return `${name}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${value ? 43200 : 0}${viaLan ? '; Secure' : ''}`;
 }
 
-async function webDeviceControl(request, response, deps, current) {
+async function webDeviceControl(request, response, deps, current, identity) {
   const { origin, cookie } = request.headers;
   if (deps.webDeviceControl !== true || !origin || !deps.webAuth.accepts(cookie)
     || !/^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? '')) {
@@ -61,23 +61,46 @@ async function webDeviceControl(request, response, deps, current) {
   }
   const body = await readJson(request, 2048);
   const shape = Object.keys(body).sort().join(',');
-  const control = shape === 'dataOwnerId,enabled,instanceId,ownerGeneration' && typeof body.enabled === 'boolean';
-  const terminal = shape === 'dataOwnerId,instanceId,ownerGeneration,remoteTerminalEnabled'
+  const control = !identity && shape === 'dataOwnerId,enabled,instanceId,ownerGeneration' && typeof body.enabled === 'boolean';
+  const terminal = !identity && shape === 'dataOwnerId,instanceId,ownerGeneration,remoteTerminalEnabled'
     && typeof body.remoteTerminalEnabled === 'boolean';
   if (terminal && !deps.setWebRemoteTerminal) return send(response, 403, { error: 'PERMISSION_DENIED' });
-  const write = control || terminal;
+  const rename = identity && shape === 'dataOwnerId,deviceId,instanceId,name,ownerGeneration'
+    && typeof body.deviceId === 'string' && (body.name === null || (typeof body.name === 'string'
+      && body.name.trim().length > 0 && body.name.length <= 64 && !/[\x00-\x1f\x7f]/.test(body.name)));
+  const write = control || terminal || rename;
   if (!write && shape !== 'dataOwnerId') return send(response, 400, { error: 'INVALID_PARAMS' });
-  const owner = deps.readSessionOwnerStamp?.();
+  const owner = { ...deps.readSessionOwnerStamp?.() };
   const valid = () => {
     const latest = deps.readSessionOwnerStamp?.();
     return current() && deps.webAuth.accepts(cookie) && deps.isOwnerReady?.() === true
       && !!owner?.dataOwnerId && owner.dataOwnerId === body.dataOwnerId
       && latest?.dataOwnerId === owner.dataOwnerId && latest.ownerGeneration === owner.ownerGeneration;
   };
-  if (!deps.remoteControl || !deps.instanceId || !valid() || (write &&
+  if (!deps.instanceId || !valid() || (write &&
     (body.instanceId !== deps.instanceId || body.ownerGeneration !== owner.ownerGeneration))) {
     return send(response, 409, { error: 'PRECONDITION_FAILED' });
   }
+  if (identity) {
+    const self = deps.webSelfDevice?.();
+    if (!self?.deviceId || (rename && self.deviceId !== body.deviceId)) {
+      return send(response, 409, { error: 'PRECONDITION_FAILED' });
+    }
+    const guard = {
+      signal: AbortSignal.timeout(12_000),
+      assertCurrent() {
+        if (!valid() || deps.webSelfDevice()?.deviceId !== self.deviceId) throw new Error('DEVICE_CHANGED');
+      },
+    };
+    try {
+      const device = rename ? await self.rename(body.name?.trim() ?? null, guard) : await self.read(guard);
+      guard.assertCurrent();
+      return send(response, 200, { instanceId: deps.instanceId, ownerGeneration: owner.ownerGeneration, device });
+    } catch {
+      return send(response, 409, { error: 'DEVICE_LINK_UNAVAILABLE' });
+    }
+  }
+  if (!deps.remoteControl) return send(response, 409, { error: 'PRECONDITION_FAILED' });
   const action = control ? (body.enabled ? 'enable' : 'disable') : 'status';
   const state = terminal ? await deps.setWebRemoteTerminal(body.remoteTerminalEnabled) : await deps.remoteControl(action, {});
   if (!valid() || typeof state?.enabled !== 'boolean' || (control && state.enabled !== body.enabled)
@@ -570,9 +593,9 @@ export function createHostServer(input) {
         if (!isWebAuthorized(request, deps)) {
           send(response, 401, { error: 'unauthorized' }); return;
         }
-        if (url.pathname === '/api/device-link/control') {
+        if (url.pathname === '/api/device-link/control' || url.pathname === '/api/device-link/self') {
           await webDeviceControl(request, response, deps, () => !request.aborted && !response.destroyed
-            && !ownerRequestUnavailable() && ingressOwnerDrain === ownerDrainGeneration);
+            && !ownerRequestUnavailable() && ingressOwnerDrain === ownerDrainGeneration, url.pathname === '/api/device-link/self');
           return;
         }
         const skillEdit = url.pathname === hostIpcPath('skillhub:write-file') && isTrustedNativeClient();
