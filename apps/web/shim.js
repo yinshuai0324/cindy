@@ -132,6 +132,70 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   const rpc = (path, args) => requestHost(`/api${path}`, args);
   const hostChannels = createHostChannelHandlers(requestHost);
 
+  let deviceState;
+  let deviceQueue = Promise.resolve();
+  let deviceRead;
+  let deviceTimer;
+  let deviceClosed = false;
+
+  function pollDeviceState() {
+    clearTimeout(deviceTimer);
+    if (deviceClosed || !deviceState?.remoteControlEnabled) return;
+    deviceTimer = setTimeout(() => {
+      readDeviceState().catch(pollDeviceState);
+    }, deviceState.linkStatus === 'connecting' ? 2000 : 8000);
+  }
+
+  function requestDeviceState(enabled) {
+    const dataOwnerId = window.__cindyBoot?.auth?.ownerId;
+    const write = enabled !== undefined;
+    const task = deviceQueue.then(async () => {
+      const current = () => !deviceClosed && window.__cindyBoot?.auth?.ownerId === dataOwnerId;
+      if (!current() || !dataOwnerId || !window.__cindyBoot?.webDeviceControl) {
+        throw new Error('Device control is unavailable');
+      }
+      const previous = deviceState?.dataOwnerId === dataOwnerId ? deviceState : undefined;
+      if (write && !previous) throw new Error('Read the current device state before changing it');
+      const result = await rpc('/device-link/control', {
+        dataOwnerId,
+        ...(write && { enabled, instanceId: previous.instanceId, ownerGeneration: previous.ownerGeneration }),
+      });
+      if (!current() || !result?.instanceId || !Number.isInteger(result.ownerGeneration)
+        || typeof result.remoteControlEnabled !== 'boolean' || (write && result.remoteControlEnabled !== enabled)
+        || !['stopped', 'connecting', 'online'].includes(result.linkStatus)) {
+        throw new Error('Invalid or stale Host device state');
+      }
+      const { instanceId, ownerGeneration, ...snapshot } = result;
+      const state = { ...STATIC.deviceLinkState, ...snapshot };
+      deviceState = { ...state, dataOwnerId, instanceId, ownerGeneration };
+      pollDeviceState();
+      if (previous && previous.remoteControlEnabled !== state.remoteControlEnabled) {
+        emit('deviceLink.onControlEnabledChanged', { remoteControlEnabled: state.remoteControlEnabled });
+      }
+      if (previous && previous.linkStatus !== state.linkStatus) {
+        emit('deviceLink.onStatusChanged', { status: state.linkStatus });
+      }
+      if (previous && previous.connectionIssue?.kind !== state.connectionIssue?.kind) {
+        emit('deviceLink.onConnectionIssue', { issue: state.connectionIssue });
+      }
+      if (previous && JSON.stringify(previous.controlledBy) !== JSON.stringify(state.controlledBy)) {
+        emit('deviceLink.onControlledState', { controllers: state.controlledBy });
+      }
+      return state;
+    });
+    deviceQueue = task.catch(() => {});
+    return task;
+  }
+
+  function readDeviceState() {
+    if (!window.__cindyBoot?.webDeviceControl || !window.__cindyBoot.auth?.ownerId) return Promise.resolve(STATIC.deviceLinkState);
+    if (!deviceRead) {
+      const task = requestDeviceState().finally(() => { if (deviceRead === task) deviceRead = undefined; });
+      deviceRead = task;
+    }
+    return deviceRead;
+  }
+
   const STATIC = Object.freeze({
     remoteDesktopState: Object.freeze({ enabled: false, active: null }),
     ghosts: Object.freeze({ ghosts: [] }),
@@ -436,7 +500,12 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'maker.listBotGroups': () => STATIC.botGroupsEmpty,
     'maker.botGroupOutbox': () => STATIC.emptyList,
     'maker.schedule.listSidebarIndexRuns': () => STATIC.emptyList,
-    'deviceLink.getState': () => STATIC.deviceLinkState,
+    'deviceLink.getState': readDeviceState,
+    'deviceLink.setEnabled': ([enabled]) => {
+      if (typeof enabled !== 'boolean') return Promise.reject(new TypeError('Expected a boolean'));
+      deviceRead = undefined;
+      return requestDeviceState(enabled);
+    },
     'deviceLink.listDevices': () => STATIC.deviceLinkDevices,
     'deviceLink.getPeerLinks': () => STATIC.deviceLinkPeerLinks,
     'deviceLink.mirrorCache.getSessionList': () => STATIC.emptyList,
@@ -1174,7 +1243,13 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     };
     window.addEventListener('pagehide', event => { if (!event.persisted) pairing.close(); });
   }
-  window.addEventListener('pagehide', event => { if (!event.persisted) eventConnection?.stop(); });
+  window.addEventListener('pagehide', event => {
+    clearTimeout(deviceTimer);
+    if (!event.persisted) {
+      deviceClosed = true;
+      eventConnection?.stop();
+    }
+  });
   window.addEventListener('pageshow', event => { if (event.persisted) eventConnection?.reconnect(); });
   ensureEventStream();
   void pending;

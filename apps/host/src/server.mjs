@@ -46,6 +46,42 @@ function isWebAuthorized(request, deps) {
   return deps.webAuth.accepts(request.headers.cookie);
 }
 
+async function webDeviceControl(request, response, deps, current) {
+  const { origin, cookie } = request.headers;
+  if (deps.webDeviceControl !== true || !origin || !deps.webAuth.accepts(cookie)
+    || !/^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? '')) {
+    return send(response, 403, { error: 'PERMISSION_DENIED' });
+  }
+  const body = await readJson(request, 2048);
+  const shape = Object.keys(body).sort().join(',');
+  const write = shape === 'dataOwnerId,enabled,instanceId,ownerGeneration' && typeof body.enabled === 'boolean';
+  if (!write && shape !== 'dataOwnerId') return send(response, 400, { error: 'INVALID_PARAMS' });
+  const owner = deps.readSessionOwnerStamp?.();
+  const valid = () => {
+    const latest = deps.readSessionOwnerStamp?.();
+    return current() && deps.webAuth.accepts(cookie) && deps.isOwnerReady?.() === true
+      && !!owner?.dataOwnerId && owner.dataOwnerId === body.dataOwnerId
+      && latest?.dataOwnerId === owner.dataOwnerId && latest.ownerGeneration === owner.ownerGeneration;
+  };
+  if (!deps.remoteControl || !deps.instanceId || !valid() || (write &&
+    (body.instanceId !== deps.instanceId || body.ownerGeneration !== owner.ownerGeneration))) {
+    return send(response, 409, { error: 'PRECONDITION_FAILED' });
+  }
+  const action = write ? (body.enabled ? 'enable' : 'disable') : 'status';
+  const state = await deps.remoteControl(action, {});
+  if (!valid() || typeof state?.enabled !== 'boolean' || (write && state.enabled !== body.enabled)) {
+    return send(response, 409, { error: 'PRECONDITION_FAILED' });
+  }
+  const kind = state.issue === 'host-login-required' ? 'auth-failed' : state.issue;
+  send(response, 200, {
+    instanceId: deps.instanceId, ownerGeneration: owner.ownerGeneration,
+    remoteControlEnabled: state.enabled, linkStatus: state.status,
+    controlledBy: state.controllers.map(({ deviceId, name, activity }) => ({ deviceId, name, activity })),
+    connectionIssue: kind ? { kind, at: Date.now() } : null,
+    ...(state.pending === true && { pending: true }),
+  });
+}
+
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -71,7 +107,8 @@ function serveWebApp(request, response, deps, urlPath) {
   let body = fs.readFileSync(file);
   if (relative === '/index.html') {
     const values = typeof deps.bootValues === 'function' ? deps.bootValues() : (deps.bootValues ?? {});
-    const boot = JSON.stringify(deps.browserTrustDir ? { ...values, rememberBrowser: true } : values).replace(/</g, '\\u003c');
+    const boot = JSON.stringify({ ...values, ...(deps.browserTrustDir && { rememberBrowser: true }),
+      ...(deps.webDeviceControl === true && { webDeviceControl: true }) }).replace(/</g, '\\u003c');
     const html = body.toString('utf8')
       .replace(/<head([^>]*)>/, `<head$1><script>window.__cindyBoot=${boot};</script><script src="/shim.js"></script>`);
     body = Buffer.from(html, 'utf8');
@@ -502,6 +539,11 @@ export function createHostServer(input) {
       if (request.method === 'POST' && url.pathname.startsWith('/api/')) {
         if (!isWebAuthorized(request, deps)) {
           send(response, 401, { error: 'unauthorized' }); return;
+        }
+        if (url.pathname === '/api/device-link/control') {
+          await webDeviceControl(request, response, deps, () => !request.aborted && !response.destroyed
+            && !ownerRequestUnavailable() && ingressOwnerDrain === ownerDrainGeneration);
+          return;
         }
         const skillEdit = url.pathname === hostIpcPath('skillhub:write-file') && isTrustedNativeClient();
         const sshTaskRequest = deps.sshTaskPort && isTrustedNativeClient()
