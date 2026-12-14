@@ -6,6 +6,7 @@ import { remoteControlSettings } from './RemoteControlSection.settings-search';
 export function RemotePowerControlSetting() {
   const { t } = useTranslation();
   const { remotePowerControlEnabled, setRemotePowerControlEnabled } = useRemotePowerControlSetting();
+  const headless = '__CINDY_HOST_WEB__' in window && window.__CINDY_HOST_WEB__ === true;
 
   if (!window.electronAPI?.deviceLink?.setRemotePowerControlEnabled) return null;
   if (window.electronAPI.hostSettings?.hostOwned === true) return null;
@@ -21,13 +22,14 @@ export function RemotePowerControlSetting() {
           {t(remoteControlSettings.remotePowerControl.titleKey)}
         </p>
         <p className="text-12 text-[var(--text-tertiary)]">
-          {t(remoteControlSettings.remotePowerControl.descriptionKey)}
+          {headless ? t('settings.devices.hostPowerUnavailable') : t(remoteControlSettings.remotePowerControl.descriptionKey)}
         </p>
       </div>
       <Switch
         data-setting-id={remoteControlSettings.remotePowerControl.id}
         aria-label={t(remoteControlSettings.remotePowerControl.titleKey)}
         checked={remotePowerControlEnabled}
+        disabled={headless}
         onCheckedChange={(next) => void setRemotePowerControlEnabled(next)}
       />
     </section>

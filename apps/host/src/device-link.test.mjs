@@ -21,7 +21,7 @@ import {
 } from '@cindy/device-link';
 import { BOT_SETTINGS_ACTION_ID, BOT_SETTINGS_PROTOCOL_VERSION } from '../../desktop/src/shared/botRemoteSettings.ts';
 import { CLOUD_IM_SETTINGS_CHANNEL } from '../../desktop/src/shared/cloudImSettings.ts';
-import { DeviceLinkClient, DeviceLinkError, PROTOCOL_VERSION, FILE_PEER_CHANNEL, REMOTE_AGENT_CHANNEL, REMOTE_DESKTOP_CHANNEL,
+import { DL_REMOTE_TERMINAL_CHANNEL, DeviceLinkClient, DeviceLinkError, PROTOCOL_VERSION, FILE_PEER_CHANNEL, REMOTE_AGENT_CHANNEL, REMOTE_DESKTOP_CHANNEL,
   CONTROLLER_CAPABILITY_ORCA_CATALOG_INVALIDATIONS_V1, CONTROLLER_CAPABILITY_ORCA_WORKER_ACTIVITY_V1, DEVICE_LINK_CAPABILITY_BACKGROUND_LINK_V1, DEVICE_LINK_CAPABILITY_HISTORY_VIEW_V1,
   DL_HISTORY_MESSAGES_CHANNEL, DL_HISTORY_QUERY_CHANNEL, DL_SESSION_HANDOFF_CHANNEL, ORCA_REMOTE_WORKER_MODELS_CHANNEL, PROVIDER_GROUP_CHANGED_CHANNEL,
   CONTROLLER_CAPABILITY_EXACT_MESSAGE_NOT_FOUND_V1, SESSION_DELETE_STATUS_CHANNEL,
@@ -163,6 +163,59 @@ const discordStatusOp = 'channels.im.personalDiscord.status';
 const discordListOp = 'channels.im.personalDiscord.listChannels';
 const discordEditOp = 'channels.im.personalDiscord.setChannelAccess';
 const discordConnection = 'fixture-discord-connection';
+
+test('standalone Host limits the opt-in terminal to an enabled and writable same-account connection', async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cindy-host-terminal-'));
+  configureAppDataDir(profile);
+  configureHostOwner({ userDataDir: profile, ownerId: 'test-terminal-owner' });
+  const relay = await startClassicDeviceLinkRelay({ devices: ['host', 'desktop'] });
+  const hub = createEventHub();
+  let held = null;
+  const options = {
+    profileDir: profile, worktree: createHostWorktreeLifecycle(profile), version: 'test',
+    getWsUrl: () => relay.url, getToken: async () => 'synthetic-host', canRegister: () => true,
+    invoke: createHostService({}), subscribe: hub.subscribe, profileHold: () => held,
+    createWebSocket: (address, headers) => new WebSocket(address, { headers }),
+  };
+  let host = createHostDeviceLink(options);
+  const desktop = new DeviceLinkClient({
+    getWsUrl: () => relay.url, getToken: async () => 'synthetic-desktop',
+    getHello: () => ({ deviceName: 'desktop', platform: 'darwin', appVersion: 'test', remoteControlEnabled: false }),
+    createWebSocket: options.createWebSocket,
+  });
+  t.after(async () => {
+    desktop.stop();
+    await host.stop();
+    await relay.close();
+    commitVolatileAppSession('signed-out', null, true);
+    fs.rmSync(profile, { recursive: true, force: true });
+  });
+  await assert.rejects(host.setRemoteTerminalEnabled(true), /NOT_SUPPORTED/);
+  await host.stop();
+  host = createHostDeviceLink({ ...options, allowRemoteTerminal: true });
+  await assert.rejects(host.setRemoteTerminalEnabled(true), /PRECONDITION_FAILED/);
+  await host.setEnabled(true);
+  desktop.start();
+  await waitFor(() => host.state().status === 'online' && desktop.getStatus() === 'online');
+  await desktop.openLink('host', { controllerName: 'desktop', protocolVersion: PROTOCOL_VERSION, appVersion: 'test' });
+  const invoke = request => desktop.invoke('host', { channel: DL_REMOTE_TERMINAL_CHANNEL, args: [request] });
+  assert.equal((await invoke({ op: 'status' })).result.enabled, false);
+  assert.equal((await invoke({ op: 'open' })).ok, false);
+  held = { reason: 'desktop' };
+  await assert.rejects(host.setRemoteTerminalEnabled(true));
+  held = null;
+  assert.equal((await host.setRemoteTerminalEnabled(true)).remoteTerminalEnabled, true);
+  assert.equal((await invoke({ op: 'status' })).result.enabled, true);
+  held = { reason: 'desktop' };
+  assert.equal((await invoke({ op: 'open' })).ok, false);
+  held = null;
+  assert.equal((await host.setRemoteTerminalEnabled(false)).remoteTerminalEnabled, false);
+  assert.equal((await invoke({ op: 'status' })).result.enabled, false);
+  assert.equal(host.state().enabled, true);
+  await host.stop();
+  host = createHostDeviceLink({ ...options, allowRemoteTerminal: true });
+  assert.equal(host.state().remoteTerminalEnabled, false);
+});
 
 test('forwards cloud project creation and stamped removal to the desktop project list', async t => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cindy-host-project-catalog-'));
@@ -3695,7 +3748,7 @@ const PINNED_DISPATCH_PORTS = {
     'releaseSharedTaskWatchesOnWorkdirChange', 'admitSharedTaskFsWatchTopics', 'setBroadcastTapListener', 'broadcastTap',
     'RECOVERY_CHECKPOINT_MARKER', 'sanitizeBotAuthorizationMetaForRemote', 'projectInteractionDismissedForRemote',
     'projectInteractionRequestForRemote', 'remoteWorkingDirRejectionToIpcError', 'readTelegramRemoteStatus', 'stopFilePeers'],
-  'service-gate': ['captureMemberAccess', 'executeTaskTags', 'dispatchLocalInvoke', 'captureMessageDeleteAccess'],
+  'service-gate': ['remoteTerminal', 'captureMemberAccess', 'executeTaskTags', 'dispatchLocalInvoke', 'captureMessageDeleteAccess'],
   'refused-at-entry': ['requestPluginOauth', 'requestFilePeer', 'sshAccessTarget', 'sshTunnel', 'setTelegramRemoteOnline'],
   unbound: ['captureMemberNotification', 'readUsageWidgetSnapshot', 'configureStandbyGuestCleanup', 'prepareShareAvailability',
     'readZhipuCodingPlanAccountUsage', 'isRemoteProviderInvocationAllowed',
@@ -3704,7 +3757,7 @@ const PINNED_DISPATCH_PORTS = {
     'delegatedProviderShareLeases', 'invalidateProviderShareDelegation',
     'remoteDesktop', 'requestRemoteDesktop', 'remoteCredentialHost', 'fetchLocalMediaToOss', 'transcribeRemoteVoiceInput',
     'adviseAndRecordVoiceInputDictionaryLearning',
-    'buildMobileDictionarySnapshot', 'mutateMobileDictionary', 'remoteVoiceCall', 'remoteTerminal'],
+    'buildMobileDictionarySnapshot', 'mutateMobileDictionary', 'remoteVoiceCall'],
 };
 
 test('every port the Host passes the inbound dispatch has the class pinned here', () => {

@@ -3935,6 +3935,8 @@ const hostRelaunchActivity = createHostRelaunchActivity({
   logInfo: (message, fields) => hostLog.info(message, fields),
 });
 
+const allowRemoteTerminal = process.env.CINDY_HOST_REMOTE_TERMINAL === '1'
+  && process.env.CINDY_HOST_WEB_DEVICE_CONTROL === '1' && !isHostRemoteDaemonOptIn();
 const serverDeps = {
   migrationProgress, isStartupSettled: () => startupSettled,
   runtimePluginSettings,
@@ -3995,6 +3997,10 @@ const serverDeps = {
   token: apiToken,
   browserTrustDir: process.env.CINDY_HOST_REMEMBER_BROWSER === '1' ? profileDir : undefined,
   webDeviceControl: process.env.CINDY_HOST_WEB_DEVICE_CONTROL === '1',
+  setWebRemoteTerminal: allowRemoteTerminal ? async (enabled: boolean) => {
+    if (!deviceLink) throwIpcError('PRECONDITION_FAILED', 'Device Link is unavailable');
+    return deviceLink.setRemoteTerminalEnabled(enabled);
+  } : undefined,
   shimPath: layout.shimPath,
   shimPrebuilt: layout.packaged,
   bootValues: () => {
@@ -5827,6 +5833,7 @@ function startDeviceLink(): void {
   groupTaskHandoff = sessionHandoff(id => id === currentDeviceId);
   const hostCompanionCanClaim = (botId: string) => companionAssembly?.runtime()?.canRun(botId) === true;
   deviceLink = createHostDeviceLink({
+    allowRemoteTerminal,
     invokeLearn: (channel, args, assertAuthorized) =>
       invokeHostLearnFromDevice(ipcRoute, instanceId, getActiveDataOwnerPushStamp(), channel, args, assertAuthorized),
     companionEntry,

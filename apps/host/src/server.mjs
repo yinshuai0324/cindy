@@ -54,7 +54,11 @@ async function webDeviceControl(request, response, deps, current) {
   }
   const body = await readJson(request, 2048);
   const shape = Object.keys(body).sort().join(',');
-  const write = shape === 'dataOwnerId,enabled,instanceId,ownerGeneration' && typeof body.enabled === 'boolean';
+  const control = shape === 'dataOwnerId,enabled,instanceId,ownerGeneration' && typeof body.enabled === 'boolean';
+  const terminal = shape === 'dataOwnerId,instanceId,ownerGeneration,remoteTerminalEnabled'
+    && typeof body.remoteTerminalEnabled === 'boolean';
+  if (terminal && !deps.setWebRemoteTerminal) return send(response, 403, { error: 'PERMISSION_DENIED' });
+  const write = control || terminal;
   if (!write && shape !== 'dataOwnerId') return send(response, 400, { error: 'INVALID_PARAMS' });
   const owner = deps.readSessionOwnerStamp?.();
   const valid = () => {
@@ -67,15 +71,17 @@ async function webDeviceControl(request, response, deps, current) {
     (body.instanceId !== deps.instanceId || body.ownerGeneration !== owner.ownerGeneration))) {
     return send(response, 409, { error: 'PRECONDITION_FAILED' });
   }
-  const action = write ? (body.enabled ? 'enable' : 'disable') : 'status';
-  const state = await deps.remoteControl(action, {});
-  if (!valid() || typeof state?.enabled !== 'boolean' || (write && state.enabled !== body.enabled)) {
+  const action = control ? (body.enabled ? 'enable' : 'disable') : 'status';
+  const state = terminal ? await deps.setWebRemoteTerminal(body.remoteTerminalEnabled) : await deps.remoteControl(action, {});
+  if (!valid() || typeof state?.enabled !== 'boolean' || (control && state.enabled !== body.enabled)
+    || (terminal && state.remoteTerminalEnabled !== body.remoteTerminalEnabled)) {
     return send(response, 409, { error: 'PRECONDITION_FAILED' });
   }
   const kind = state.issue === 'host-login-required' ? 'auth-failed' : state.issue;
   send(response, 200, {
     instanceId: deps.instanceId, ownerGeneration: owner.ownerGeneration,
     remoteControlEnabled: state.enabled, linkStatus: state.status,
+    ...(deps.setWebRemoteTerminal && { remoteTerminalEnabled: state.remoteTerminalEnabled === true }),
     controlledBy: state.controllers.map(({ deviceId, name, activity }) => ({ deviceId, name, activity })),
     connectionIssue: kind ? { kind, at: Date.now() } : null,
     ...(state.pending === true && { pending: true }),
@@ -108,7 +114,8 @@ function serveWebApp(request, response, deps, urlPath) {
   if (relative === '/index.html') {
     const values = typeof deps.bootValues === 'function' ? deps.bootValues() : (deps.bootValues ?? {});
     const boot = JSON.stringify({ ...values, ...(deps.browserTrustDir && { rememberBrowser: true }),
-      ...(deps.webDeviceControl === true && { webDeviceControl: true }) }).replace(/</g, '\\u003c');
+      ...(deps.webDeviceControl === true && { webDeviceControl: true }),
+      ...(deps.webDeviceControl === true && deps.setWebRemoteTerminal && { webRemoteTerminal: true }) }).replace(/</g, '\\u003c');
     const html = body.toString('utf8')
       .replace(/<head([^>]*)>/, `<head$1><script>window.__cindyBoot=${boot};</script><script src="/shim.js"></script>`);
     body = Buffer.from(html, 'utf8');

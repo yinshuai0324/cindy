@@ -1290,6 +1290,7 @@
     "attentionCount": "Aufgaben, die Aufmerksamkeit benötigen: {{count}}"
   },
   "remoteDesktop": {
+    "headlessUnavailable": "Dieser Host hat keinen grafischen Desktop zum Teilen.",
     "windowsTitle": "Steuerung des Sperrbildschirms",
     "windowsready": "Für diesen Cindy-Prozess aktiviert. Für den Neustart von Cindy ist erneut eine Administratorberechtigung erforderlich.",
     "windowsmissing": "Steuerung des Sperrbildschirms und von Administratorabfragen erlauben. Eine Administratorautorisierung ist erforderlich.",
@@ -8536,6 +8537,7 @@
           "toastFailed": "Das Update konnte nicht angefordert werden. Versuchen Sie es später erneut."
         }
       },
+      "hostPowerUnavailable": "Dieser Host unterstützt keine Energieverwaltung. Ruhezustand und Neustart per Fernzugriff sind nicht verfügbar.",
       "remotePowerControl": "Ruhezustand und Neustart aus der Ferne erlauben",
       "remotePowerControlHint": "Andere Geräte deines Kontos können diesen Computer nach Bestätigung in den Ruhezustand versetzen oder neu starten. Wake-on-LAN braucht diese Option nicht.",
       "wol": {
