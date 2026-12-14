@@ -357,7 +357,7 @@ test('explicit CLI paths take precedence and a bad override never selects anothe
     configuredPaths: { codex: process.execPath, 'claude-code': path.join(profile, 'missing') },
     onUnavailable: (kind, error) => unavailable.push([kind, error]),
   });
-  assert.deepEqual(binaries.status(), { 'claude-code': false, codex: false, pi: false });
+  assert.deepEqual(binaries.status(), { 'claude-code': false, codex: true, pi: false });
   assert.deepEqual(await binaries.resolve(), { 'claude-code': null, codex: process.execPath, pi: null });
   assert.deepEqual(unavailable, [['claude-code', 'configured_binary_invalid']]);
   assert.deepEqual(binaries.status(), { 'claude-code': false, codex: true, pi: false });

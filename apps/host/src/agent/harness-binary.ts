@@ -96,7 +96,8 @@ export function createHostHarnessBinaries(ports: {
           const binary = current[kind].binaryPath;
           return [kind, binary !== null && isExecutableFile(binary)];
         }
-        if (kind !== 'pi' && ports.configuredPaths?.[kind] !== undefined) return [kind, false];
+        const configured = kind === 'pi' ? undefined : ports.configuredPaths?.[kind];
+        if (configured !== undefined) return [kind, path.isAbsolute(configured) && isExecutableFile(configured)];
         const status = readCachedBinaryStatus({
           kind,
           isPackaged: false,
