@@ -1333,6 +1333,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
 
   const VALUE_CHANNELS = Object.freeze({
     'hostConnection.client': 'browser',
+    'appShortcuts.setRecording': () => undefined,
     'voiceInput.supportsGlobalShortcut': false,
     'restoreDisplayLanguage': undefined,
     'saveDisplayLanguage': undefined,

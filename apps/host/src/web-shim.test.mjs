@@ -870,6 +870,9 @@ test('shortcut changes reach the Host as single operations, never as the page mi
   const combo = { code: 'KeyJ', meta: true, ctrl: false, alt: false, shift: false };
   const boot = { appShortcuts: { overrides: { 'rename-task': { ...combo, alt: true } }, platform: 'darwin' } };
   const b = browser(() => ({ overrides: {}, platform: 'darwin' }), `window.__cindyBoot = ${JSON.stringify(boot)};\n${source}`);
+  assert.equal(b.api.appShortcuts.setRecording(true), undefined);
+  assert.equal(b.api.appShortcuts.setRecording(false), undefined);
+  assert.equal(b.calls.length, 0);
   await b.api.appShortcuts.setOverride('toggle-sidebar', combo);
   await b.api.appShortcuts.clearOverride('toggle-sidebar');
   await b.api.appShortcuts.resetAll();
