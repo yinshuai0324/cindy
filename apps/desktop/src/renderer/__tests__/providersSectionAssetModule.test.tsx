@@ -805,6 +805,17 @@ describe('ProvidersSection — Cindy AI 账户资产模块', () => {
     expect(screen.queryByTestId('cindy-ai-free-tier-badge')).toBeNull();
   });
 
+  it('网页仅在打开套餐页后查询套餐和订阅，不预取购买操作', async () => {
+    Object.assign(window.electronAPI, { hostConnection: { client: 'browser' } });
+    renderSection();
+
+    const viewPlans = await screen.findByText('billing.settings.subscriptionCard.action');
+    expect(primaryActionState.lastEnabled).toBe(false);
+    expect(screen.queryByText('settings.providers.xd.asset.buyPlan')).toBeNull();
+    fireEvent.click(viewPlans);
+    await waitFor(() => expect(screen.getByTestId('search').textContent).toBe('/settings?tab=billing'));
+  });
+
   it('非套餐用户:查看用量始终在,右边购买套餐,不显示充值', async () => {
     renderSection();
 

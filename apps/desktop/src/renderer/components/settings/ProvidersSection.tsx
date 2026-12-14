@@ -1865,7 +1865,7 @@ function XdGatewayHeader({
   provider?: ProviderView;
   onChanged: () => void;
 }) {
-  const { api: pageApi, hooks: pageHooks, can, DeviceCredit } = useProvidersPageSource();
+  const { api: pageApi, hooks: pageHooks, can, DeviceCredit, target } = useProvidersPageSource();
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { confirm } = useConfirmDialog();
@@ -1894,7 +1894,8 @@ function XdGatewayHeader({
     quotaUnlimited: quota.unlimited,
     loading: billingAccessible ? credit.loading : quota.loading,
   });
-  const primaryAction = pageHooks.useXdAssetPrimaryAction(cindyCredit && assetState.kind === 'balance');
+  const browserBilling = target.kind === 'local' && target.browser;
+  const primaryAction = pageHooks.useXdAssetPrimaryAction(cindyCredit && assetState.kind === 'balance' && !browserBilling);
   const refreshAccount = billingAccessible ? credit.refresh : quota.refresh;
 
   const serverManaged = can('cindyAccess') && syncStatus.state === 'ok' && syncStatus.source === 'server';
@@ -2143,7 +2144,12 @@ function XdGatewayHeader({
                 label={t('settings.providers.xd.asset.viewUsage')}
                 onClick={() => goToBilling()}
               />
-              {primaryAction === 'buy-plan' ? (
+              {browserBilling ? (
+                <CtaPillButton
+                  label={t('billing.settings.subscriptionCard.action')}
+                  onClick={() => goToBilling()}
+                />
+              ) : primaryAction === 'buy-plan' ? (
                 <CtaPillButton
                   label={t('settings.providers.xd.asset.buyPlan')}
                   onClick={() => goToBilling('subscribe')}
