@@ -545,8 +545,10 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'authRefresh': () => hostChannels['auth.refresh'](),
     'checkEnvironment': () => {
       const harness = window.__cindyBoot?.harness ?? {};
-      const entry = (ready) => (ready ? { status: 'passed' } : { status: 'failed', error: 'not installed' });
-      const allPassed = Boolean(harness['claude-code'] || harness.codex || harness.pi);
+      const optional = window.__cindyBoot?.optionalAgents === true;
+      const missing = () => optional ? { status: 'skipped' } : { status: 'failed', error: 'not installed' };
+      const entry = (ready) => (ready ? { status: 'passed' } : missing());
+      const allPassed = optional || Boolean(harness['claude-code'] || harness.codex || harness.pi);
       return {
         claudeCode: entry(harness['claude-code']),
         codex: entry(harness.codex),

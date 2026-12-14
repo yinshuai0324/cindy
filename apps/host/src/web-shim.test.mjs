@@ -120,6 +120,17 @@ test('browser worker preferences migrate old keys and maintain separation on an 
   }
 });
 
+test('a Host with optional agents can show setup without claiming an engine is installed', async () => {
+  const b = browser();
+  b.window.__cindyBoot = { optionalAgents: true, harness: { 'claude-code': false, codex: false, pi: false } };
+  const setup = await b.api.checkEnvironment();
+  assert.equal(setup.allPassed, true);
+  for (const agent of [setup.claudeCode, setup.codex, setup.pi]) assert.equal(agent.status, 'skipped');
+  b.window.__cindyBoot.harness.codex = true;
+  assert.equal((await b.api.checkEnvironment()).codex.status, 'passed');
+  assert.deepEqual(b.calls, []);
+});
+
 test('the startup check passes when any bundled agent is ready', async () => {
   const b = browser();
   for (const [harness, passed] of [
