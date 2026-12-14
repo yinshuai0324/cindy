@@ -143,6 +143,29 @@ test('browser startup uses the migration fallback without advertising a native H
   assert.equal(b.window.__cindyRpcFailures?.length ?? 0, 0);
 });
 
+test('browser startup reads the default splash synchronously without a desktop cache', () => {
+  const b = browser();
+  assert.equal(b.api.authGetOrgSplashSync(), null);
+  assert.equal(b.calls.length, 0);
+  assert.equal(b.window.__cindyRpcFailures?.length ?? 0, 0);
+});
+
+test('browser draft reports return synchronously and keep attachment URLs local', () => {
+  const b = browser();
+  assert.equal(b.api.cindyMediaStorage.reportDraftUrls(['cindy-media://blobs/draft.png']), undefined);
+  assert.equal(b.api.cindyMediaStorage.reportDraftUrls([]), undefined);
+  assert.equal(b.calls.length, 0);
+  assert.equal(b.window.__cindyRpcFailures?.length ?? 0, 0);
+});
+
+test('browser confirmation window readiness is a local notification on mount and unmount', () => {
+  const b = browser();
+  assert.equal(b.api.mainConfirmation.notifyReady(true), undefined);
+  assert.equal(b.api.mainConfirmation.notifyReady(false), undefined);
+  assert.equal(b.calls.length, 0);
+  assert.equal(b.window.__cindyRpcFailures?.length ?? 0, 0);
+});
+
 test('both auth API shapes use the same Host routes', async () => {
   const b = browser(() => ({ isAuthenticated: true }));
   await b.api.auth.getState();
@@ -250,6 +273,7 @@ test('unsupported web actions cannot report a successful save or execution', asy
     () => b.api.maker.memoryReset(),
     () => b.api.setAutoUpdateSettings({ autoUpdate: true }),
     () => b.api.localDb.maintenance.schedule({}),
+    () => b.api.mainConfirmation.answer('request', 'confirm'),
     () => b.api.cindyMediaStorage.cleanup(),
     () => b.api.discordBot.setConfig({}),
     () => b.api.maker.piKernel.install(),

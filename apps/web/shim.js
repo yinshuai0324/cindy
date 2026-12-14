@@ -476,6 +476,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     },
     'localThemes.listSync': () => STATIC.localThemes,
     'authHasPersistedSessionHintSync': () => Boolean(boot.auth?.user),
+    'authGetOrgSplashSync': () => null,
     'appearanceSettings.getSync': () => settingsMirror.appearance,
     'appearanceSettings.get': () => Promise.resolve({ value: settingsMirror.appearance, overrides: {} }),
     'appearanceSettings.setPatch': async (args) => {
@@ -1068,6 +1069,8 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   const VALUE_CHANNELS = Object.freeze({
     'hostConnection.client': 'browser',
     'localDb.migration.observeHost': undefined,
+    'cindyMediaStorage.reportDraftUrls': () => undefined,
+    'mainConfirmation.notifyReady': () => undefined,
     'osRelease': window.__cindyBoot?.osRelease ?? '',
     'clientEndpoints.websiteUrl': 'https://cindy.app',
     'appDisplayVersion': appVersion,
