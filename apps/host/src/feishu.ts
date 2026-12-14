@@ -141,6 +141,9 @@ export function createHostFeishu(ports: HostFeishuPorts) {
         assertWritable();
         switch (input.action) {
           case 'connect': {
+            if (scope?.onlyIfUnconfigured && (readStatusSecret('feishu_bot_app_id') || readStatusSecret('feishu_bot_app_secret'))) {
+              throwIpcError('PRECONDITION_FAILED', 'Feishu is already configured');
+            }
             const { appId, appSecret, service, ownerOpenId } = input;
             if (!isFeishuAppId(appId) || typeof appSecret !== 'string' || !appSecret || appSecret.length > 512 ||
                 /[\u0000-\u001f\u007f]/.test(appSecret) || (service !== 'feishu' && service !== 'lark') ||

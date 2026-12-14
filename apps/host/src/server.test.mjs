@@ -824,6 +824,57 @@ test('the paired terminal preference is separately gated and never accepts termi
   assert.equal((await post(on)).status, 401);
 });
 
+test('browser Feishu registration requires same-origin pairing and rejects credentials, foreign runs and stale owners', async t => {
+  const webAuth = createWebAuth();
+  const session = () => 'cindy_host_web=' + webAuth.exchange(webAuth.pair());
+  const headers = { host: '127.0.0.1:3456', origin: 'http://127.0.0.1:3456', 'content-type': 'application/json', cookie: session() };
+  const owner = { dataOwnerId: 'owner', ownerGeneration: 2 };
+  let held = false;
+  const calls = [];
+  const request = await withServer(t, { webAuth, isOwnerReady: () => true, readSessionOwnerStamp: () => owner,
+    profileHold: () => held, feishuControl(input, scope) {
+      calls.push([input.action, scope.nativeClient]);
+      return { status: { kind: 'idle' }, service: 'feishu', appId: null, appSecret: 'hidden', ownerOpenId: 'hidden' };
+    },
+    webFeishuFetch: async () => Response.json({ device_code: 'hidden', user_code: 'example', expires_in: 60 }),
+  });
+  const post = (args, override = {}) => request('/api/feishu/registration', {
+    method: 'POST', headers: { ...headers, ...override }, body: JSON.stringify({ ...owner, ...args }),
+  });
+  const start = { action: 'begin', service: 'feishu' };
+  assert.equal((await post(start, { cookie: '' })).status, 401);
+  assert.equal((await post(start, { cookie: '', authorization: 'Bearer ' + TOKEN })).status, 403);
+  assert.equal((await post(start, { origin: 'https://example.invalid' })).status, 403);
+  assert.equal((await post(start, { origin: '' })).status, 403);
+  assert.equal((await post(start, { 'content-type': 'text/plain' })).status, 403);
+  assert.equal((await post({ ...start, ownerGeneration: 1 })).status, 409);
+  for (const invalid of [{ ...start, service: 'other' }, { ...start, appSecret: 'forbidden' },
+    { action: 'connect' }, { action: 'remove' }, { action: 'poll', runId: '1' }]) {
+    assert.equal((await post(invalid)).status, 400);
+  }
+  held = true;
+  assert.equal((await post(start)).status, 409);
+  held = false;
+  assert.deepEqual(calls, []);
+  const state = await post({ action: 'state' });
+  assert.equal(state.body.hasSecret, false);
+  assert.equal(JSON.stringify(state.body).includes('hidden'), false);
+  const { body, headers: reply } = await post(start);
+  assert.equal(reply.get('cache-control'), 'no-store');
+  assert.equal(body.ok, true);
+  assert.equal(JSON.stringify(body).includes('hidden'), false);
+  assert.equal(new URL(body.verificationUrl).origin, 'https://open.feishu.cn');
+  const foreign = { cookie: session() };
+  const poll = { action: 'poll', runId: body.runId };
+  const cancel = { ...poll, action: 'cancel' };
+  await post(cancel, foreign);
+  assert.equal((await post(poll, foreign)).body.status, 'cancelled');
+  assert.equal((await post(poll)).body.status, 'pending');
+  await post(cancel);
+  assert.equal((await post(poll)).body.status, 'cancelled');
+  assert.deepEqual(calls, [['list', false], ['list', false]]);
+});
+
 test('web billing reads only projected views for the paired personal account and checks the owner again on reply', async t => {
   const webAuth = createWebAuth();
   const cookie = 'cindy_host_web=' + webAuth.exchange(webAuth.pair());

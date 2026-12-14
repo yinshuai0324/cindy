@@ -282,6 +282,56 @@ test('the web switch fails closed on invalid inputs, a rejected write or a stale
   assert.equal(b.calls.length, 2);
 });
 
+test('Feishu QR authorization opens only the current link and publishes completion to the settings hooks', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const boot = { auth: { ownerId: 'owner', ownerGeneration: 2 } };
+  const verificationUrl = 'https://open.feishu.cn/page/cli?user_code=fixture&from=xdt-maker';
+  const b = browser((_url, body) => {
+    if (body.action === 'begin') return { ok: true, runId: 17, verificationUrl, userCode: 'fixture', expiresIn: 60, retryMs: 1000 };
+    if (body.action === 'poll') return { status: 'success', runId: body.runId, verdict: 'connected' };
+    return { status: 'connected', hasSecret: true };
+  }, `window.__cindyBoot = ${JSON.stringify(boot)};\n${source}`);
+  const api = b.api.feishuBot;
+  const finished = Promise.withResolvers();
+  const off = api.onRegistrationStatus(finished.resolve);
+  const result = await api.registrationBegin('feishu');
+  assert.equal(result.verificationUrl, verificationUrl);
+  assert.deepEqual(b.calls[0], { url: '/api/feishu/registration', credentials: 'same-origin',
+    body: { dataOwnerId: 'owner', ownerGeneration: 2, service: 'feishu', action: 'begin' } });
+  await assert.rejects(b.api.openExternal(verificationUrl + '&redirect=elsewhere'), /HOST_CHANNEL_UNSUPPORTED/);
+  await b.api.openExternal(verificationUrl);
+  assert.deepEqual(b.opened, [[verificationUrl, '_blank', 'noopener,noreferrer']]);
+  t.mock.timers.tick(1000);
+  const event = await finished.promise;
+  off();
+  assert.equal(event.status, 'success');
+  assert.equal(event.runId, 17);
+  assert.equal(b.calls[1].body.action, 'poll');
+  await assert.rejects(b.api.openExternal(verificationUrl), /HOST_CHANNEL_UNSUPPORTED/);
+  assert.equal((await api.getState()).hasSecret, true);
+});
+
+test('Feishu browser cancellation and owner changes stop polling and block stale links', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const boot = { auth: { ownerId: 'owner', ownerGeneration: 2 } };
+  const verificationUrl = 'https://open.larksuite.com/page/cli?user_code=fixture';
+  const b = browser((_url, body) => body.action === 'begin' ? {
+    ok: true, runId: 21, verificationUrl, userCode: 'fixture', expiresIn: 60, retryMs: 1000,
+  } : { status: 'cancelled' }, `window.__cindyBoot = ${JSON.stringify(boot)};\n${source}`);
+  const api = b.api.feishuBot;
+  assert.equal((await api.registrationBegin('feishu')).ok, false);
+  const result = await api.registrationBegin('lark');
+  assert.equal(result.ok, true);
+  await api.registrationCancel(result.runId);
+  assert.equal(b.calls.at(-1).body.action, 'cancel');
+  await assert.rejects(b.api.openExternal(verificationUrl), /HOST_CHANNEL_UNSUPPORTED/);
+  await api.registrationBegin('lark');
+  b.window.__cindyBoot.auth.ownerGeneration++;
+  t.mock.timers.tick(1000);
+  assert.equal(b.calls.some(call => call.body.action === 'poll'), false);
+  await assert.rejects(b.api.openExternal(verificationUrl), /HOST_CHANNEL_UNSUPPORTED/);
+});
+
 test('browser billing uses the active owner, rejects stale replies and never substitutes arrays for unsupported pages', async () => {
   const boot = { auth: { ownerId: 'owner', ownerGeneration: 2 } };
   const b = browser((_url, body) => ({ view: body.view }), `window.__cindyBoot = ${JSON.stringify(boot)};\n${source}`);

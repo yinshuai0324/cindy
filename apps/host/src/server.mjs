@@ -7,6 +7,7 @@ import { isOwnerScopedHostEvent } from './events.mjs';
 
 import { createServer } from 'node:http';
 import { createWebLogin } from './web-login.mjs';
+import { createWebFeishu } from './web-feishu.mjs';
 import { startLanWeb } from './lan-web.mjs';
 import { WebSocketServer } from 'ws';
 import fs from 'node:fs';
@@ -217,7 +218,9 @@ export function createHostServer(input) {
   const ownerRequestUnavailable = () => stopping || ownerPaused || !!logoutFlight || deps.isOwnerReady?.() === false;
   const cancelPendingAuth = () => authDrain ??= Promise.resolve().then(() => deps.cancelPendingAuth?.());
   const browserLogin = createWebLogin(deps, () => !stopping && !ownerPaused && !logoutFlight);
+  const webFeishu = createWebFeishu(deps);
   const unsubscribeSessions = deps.webAuth.onSessionRevoke?.(caller => {
+    webFeishu.release(caller);
     browserLogin.release(caller);
     deps.releaseAuthCaller?.(caller);
   });
@@ -624,6 +627,16 @@ export function createHostServer(input) {
       if (request.method === 'POST' && url.pathname.startsWith('/api/')) {
         if (!isWebAuthorized(request, deps)) {
           send(response, 401, { error: 'unauthorized' }); return;
+        }
+        if (url.pathname === '/api/feishu/registration') {
+          const hold = deps.profileHoldGeneration?.();
+          const initiallyHeld = Boolean(deps.profileHold?.());
+          const body = await readJson(request, 2048).catch(() => null);
+          const result = await webFeishu.handle(body, request.headers, hold, () =>
+            !initiallyHeld && !request.aborted && !response.destroyed && !ownerRequestUnavailable()
+            && ingressOwnerDrain === ownerDrainGeneration);
+          send(response, result.status, result.body);
+          return;
         }
         if (url.pathname === '/api/billing/view') {
           await webBilling(request, response, deps, () => !request.aborted && !response.destroyed
@@ -1062,7 +1075,7 @@ export function createHostServer(input) {
     ownerPaused = false;
     authDrain = undefined;
   };
-  server.once('close', () => { browserLogin.clear(); unsubscribeSessions?.(); });
+  server.once('close', () => { webFeishu.clear(); browserLogin.clear(); unsubscribeSessions?.(); });
   return Object.assign(server, { stopAccepting, freezeOwnerRequests, pauseOwnerRequests, resumeOwnerRequests });
 }
 

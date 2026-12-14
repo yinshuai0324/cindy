@@ -6,6 +6,7 @@ import { TAPDB_EVENT_URL_BY_REGION } from '../desktop/src/shared/endpoints.ts';
 import { applyProviderOrderIds, mergeVisibleProviderOrder, normalizeProviderOrder } from '../desktop/src/shared/providerOrder.ts';
 import { compactVoiceInputHistoryIfNeeded, normalizeVoiceInputDataSnapshot } from '../desktop/src/shared/voiceInputData.ts';
 import { connectBrowser } from './browser-pairing.mjs';
+import { createFeishuRegistration } from './feishu-registration.mjs';
 import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
 
 (function installCindyHostShim() {
@@ -94,6 +95,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   });
   function applyHostAuth(state) {
     if (boot.auth?.ownerId !== state.dataOwnerId || boot.auth?.ownerGeneration !== state.ownerGeneration) {
+      feishuRegistration.reset();
       selfDevice = undefined;
       selfRead = undefined;
       settingsMirror.voiceInput = normalizeVoiceInputDataSnapshot(null, boot.platform);
@@ -203,6 +205,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   }
 
   const rpc = (path, args) => requestHost(`/api${path}`, args);
+  const feishuRegistration = createFeishuRegistration({ rpc, ownerStamp, emit });
   const hostChannels = createHostChannelHandlers(requestHost);
   const orderKey = ownerId => `cindy:web:provider-order:v1:${bytesToHex(sha256(ownerId))}`;
   async function readBilling(view) {
@@ -699,7 +702,9 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'authEnterLocal': () => unsupported('authEnterLocal'),
     'authExitLocal': () => routes['authInitialize'](),
     'openExternal': ([url]) => {
-      if (!/^https:\/\/cindy\.(?:cn|app)\/(?:terms|privacy)$/.test(url)) return unsupported('openExternal');
+      if (!/^https:\/\/cindy\.(?:cn|app)\/(?:terms|privacy)$/.test(url)
+        && url !== 'https://open.feishu.cn/app' && url !== 'https://open.larksuite.com/app'
+        && !feishuRegistration.canOpen(url)) return unsupported('openExternal');
       window.open(url, '_blank', 'noopener,noreferrer');
     },
     'authGetLoginState': browserLoginState,
@@ -978,22 +983,13 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'ghosts.workdirPrefsSync': () => STATIC.workdirPrefs,
     'ghosts.workdirPrefs': () => STATIC.workdirPrefs,
     'worktreeRestoreStatus': () => ({}),
-    'feishuBot.getState': () => ({
-      service: 'feishu',
-      appId: '',
-      appSecret: '',
-      status: 'idle',
-      errorMessage: null,
-      hasSavedCreds: false,
-      ownerOpenId: null,
-      lifecycleAnnouncement: true,
-    }),
+    'feishuBot.getState': feishuRegistration.state,
     'feishuBot.save': () => unsupported('feishuBot.save'),
     'feishuBot.clear': () => unsupported('feishuBot.clear'),
     'feishuBot.reconnect': () => unsupported('feishuBot.reconnect'),
     'feishuBot.setLifecycleAnnouncement': () => unsupported('feishuBot.setLifecycleAnnouncement'),
-    'feishuBot.registrationBegin': () => ({ success: false }),
-    'feishuBot.registrationCancel': () => undefined,
+    'feishuBot.registrationBegin': feishuRegistration.begin,
+    'feishuBot.registrationCancel': feishuRegistration.cancel,
     'dingtalkBot.getState': () => ({ appKey: null, hasSecret: false, ownerUserId: null, status: { kind: 'idle' } }),
     'dingtalkBot.save': () => unsupported('dingtalkBot.save'),
     'dingtalkBot.reconnect': () => unsupported('dingtalkBot.reconnect'),
@@ -1428,6 +1424,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   window.addEventListener('pagehide', event => {
     clearTimeout(deviceTimer);
     if (!event.persisted) {
+      feishuRegistration.reset();
       deviceClosed = true;
       eventConnection?.stop();
     }
