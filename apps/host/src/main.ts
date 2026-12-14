@@ -292,6 +292,8 @@ import { assembleWindowTerminal } from './assembly/window-terminal.js';
 import { createSkillhubPackageUpload } from './skills/skillhub-publication.js';
 import { createHostIpcBindings } from './ipc-bindings/index.js';
 import { createHostProfile } from './ipc-bindings/profile.js';
+import { createWebSettingsReads } from './ipc-bindings/web-settings.js';
+import { createWebSkillList } from './skills/skillhub-ipc-service.js';
 import { createWebStorageReads } from './ipc-bindings/web-storage.js';
 import { assembleDatabaseSizeWarning } from './assembly/database-size-warning.js';
 import { assembleAtContext } from './assembly/maker-at-context.js';
@@ -3627,6 +3629,16 @@ function resumeCompanionInvitations(): void {
   void recoverHostCompanionInvitations(profileDir, hostAssemblyContext.companionProfile).catch(error =>
     companionLog.warn('companion invitation recovery postponed', { error: error instanceof Error ? error.name : typeof error }));
 }
+const harnessVersion = assembleMakerBinaryVersion({
+  binaries: harnessBinaries,
+  isRuntimeReady: () => runtime.state === 'ready' && agentGraph !== null,
+  profileDir,
+});
+const memoryEntries = {
+  ...taskWriteAdmission,
+  getManager: () => makerMemory,
+  profileHold: () => inputQueue.profileHoldReason(),
+};
 const ipcRoute = createSkillhubHostIpcRoute({
   instanceId,
   silentChannels: BUILTIN_API_KEY_SILENT_CHANNELS,
@@ -3650,16 +3662,8 @@ const ipcRoute = createSkillhubHostIpcRoute({
     ownerLocations,
     readDesktopGroups: () => groupEntry?.listDesktopGroups(),
     hiddenChatGroups: (input, ctx) => groupEntry?.hiddenChatGroups(input, ctx),
-    ...assembleMakerBinaryVersion({
-      binaries: harnessBinaries,
-      isRuntimeReady: () => runtime.state === 'ready' && agentGraph !== null,
-      profileDir,
-    }),
-    memoryEntries: {
-      ...taskWriteAdmission,
-      getManager: () => makerMemory,
-      profileHold: () => inputQueue.profileHoldReason(),
-    },
+    ...harnessVersion,
+    memoryEntries,
     ...assembleMakerMemorySettings({
       taskWriteAdmission,
       profileDir,
@@ -4022,6 +4026,16 @@ const serverDeps = {
   webDeviceControl: process.env.CINDY_HOST_WEB_DEVICE_CONTROL === '1',
   webBilling: createWebBillingReads(hostAssemblyContext.billing),
   webStorage: createWebStorageReads({ ownerLocations }, databaseSizeWarning),
+  webSettings: createWebSettingsReads({
+    profileDir, memoryEntries, skillhubMarketFetch, pluginMarketApi, ...harnessVersion,
+    installed: () => (plugins?.manager.list() ?? []).map(({ manifest: { name, description, version } }) =>
+      ({ name, description, version })),
+    catalog: hostAssemblyContext.providerCatalog,
+    auxiliary: hostAuxiliaryModels.ipc,
+    piPackages: () => agentGraph?.piPackages.store.listPiPackages() ?? { packages: [], available: false },
+    duplicates: () => ownerMcpDuplicates?.listMcpDuplicates() ?? { connections: [], complete: false },
+    localSkills: createWebSkillList(() => agentGraph?.maker, () => pluginManager?.managedRootDirs() ?? []),
+  }),
   webSelfDevice: () => {
     if (!deviceLink || !remoteIdentityReady || !account.authenticated || authClosed || !currentDeviceId) return null;
     const realm = account.realm === 'cn' ? 'cn' : 'global';

@@ -1,3 +1,4 @@
+import { isBrowserHostClient } from '@/lib/isBrowserHostClient';
 import { aboutSettings } from './AboutSection.settings-search';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -190,11 +191,12 @@ function renderVersion(state: AgentVersionState, t: (key: string) => string): st
 
 export function AgentVersionsRows() {
   const { t } = useTranslation();
-  const hostClient = window.electronAPI.hostClientMode === true;
+  const browser = isBrowserHostClient();
+  const hostClient = window.electronAPI.hostClientMode === true || browser;
   const hostLabel = (name: string) => t(aboutSettings.hostVersionLabel.titleKey, { name });
   return (
     <>
-      {hostClient && (
+      {hostClient && !browser && (
         <InfoRow
           id={aboutSettings.desktopClientVersionLabel.targetId}
           label={t(aboutSettings.desktopClientVersionLabel.titleKey)}
@@ -207,7 +209,7 @@ export function AgentVersionsRows() {
         label={hostClient ? hostLabel('Claude Code') : t('settings.about.claudeCodeVersionLabel')} hostClient={hostClient} />
       <HarnessVersionBlock kind="codex" name="Codex"
         label={hostClient ? hostLabel('Codex') : t('settings.about.codexVersionLabel')} hostClient={hostClient} />
-      {hostClient ? (
+      {browser ? null : hostClient ? (
         <HarnessVersionBlock kind="pi" name="Pi" label={hostLabel('Pi')} hostClient />
       ) : (
         <SettingsBlock className="p-0"><PiKernelVersionRow /></SettingsBlock>
@@ -220,6 +222,8 @@ function HarnessVersionBlock({ kind, name, id, label, hostClient }: {
   kind: AgentKind; name: string; id?: string; label: string; hostClient: boolean;
 }) {
   const { state, check } = useAgentBinaryVersion(kind, !hostClient);
+  const { t } = useTranslation();
+  if (isBrowserHostClient()) return <InfoRow id={id} label={label} value={renderVersion(state, t)} />;
   return (
     <SettingsBlock id={id} className="p-0">
       <AgentVersionRow kind={kind} name={name} label={label}
@@ -370,6 +374,7 @@ function AgentVersionRow({
 }
 
 export function AboutSection() {
+  const browser = isBrowserHostClient();
   const { t } = useTranslation();
 
   return (
@@ -383,9 +388,17 @@ export function AboutSection() {
             title={window.electronAPI.appDisplayVersionDetail}
           />
         )}
-        <AutoUpdateToggleRow showScheduledRelaunch />
-        <AnalyticsToggleRow />
+        {!browser && <>
+          <AutoUpdateToggleRow showScheduledRelaunch />
+          <AnalyticsToggleRow />
+        </>}
         <AgentVersionsRows />
+        {browser ? (
+          <SettingsBlock id={aboutSettings.logsDirLabel.targetId} className="space-y-2">
+            <p>{t('settings.browserLogs')}</p>
+            <code className="block select-text break-all text-13">journalctl --user -u cindy-host-cn.service -n 100 --no-pager</code>
+          </SettingsBlock>
+        ) : <>
         <DebugLogToggleRow />
         <SettingsBlock id={aboutSettings.logsDirLabel.targetId} className="p-0">
           <OpenLogsRow />
@@ -394,6 +407,7 @@ export function AboutSection() {
         <SettingsBlock id={aboutSettings.logUploadUploadLabel.targetId} className="p-0">
           <UploadLogsRow />
         </SettingsBlock>
+        </>}
         <LegalLinksRows />
         </>
       }
@@ -478,7 +492,7 @@ function LegalLinkRow({ label, url }: { label: string; url: string }) {
 function SocialLinksPanel() {
   const { t } = useTranslation();
   const authUser = useOptionalAuthUser();
-  const canOpenInApp = Boolean(authUser) && !isSecondaryWindow();
+  const canOpenInApp = Boolean(authUser) && !isSecondaryWindow() && !isBrowserHostClient();
   const officialGroupAddress = officialCommunityGroupAddress(CURRENT_CINDY_REGION);
   const officialGroupShareUrl = officialCommunityGroupShareUrl(CURRENT_CINDY_REGION);
 

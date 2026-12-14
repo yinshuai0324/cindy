@@ -28,7 +28,7 @@ export const aboutSettings = defineSettings({
   },
   hostVersionLabel: {
     id: 'settings.about.hostVersionLabel',
-    isVisible: ({ hostClientMode }) => hostClientMode === true,
+    isVisible: ({ hostClientMode, browser }) => browser || hostClientMode === true,
     tab: 'about',
     targetId: 'settings-search-settings-about-hostVersionLabel',
     titleKey: 'settings.about.hostVersionLabel',
@@ -36,6 +36,7 @@ export const aboutSettings = defineSettings({
     sectionKey: 'settings.tabs.about',
   },
   autoUpdateLabel: {
+    isVisible: ({ browser }) => !browser,
     id: 'settings.about.autoUpdateLabel',
     fallbackTargetId: 'settings-panel-about',
     tab: 'about',
@@ -48,6 +49,7 @@ export const aboutSettings = defineSettings({
     sectionKey: 'settings.tabs.about',
   },
   autoUpdateWindowLabel: {
+    isVisible: ({ browser }) => !browser,
     id: 'settings.about.autoUpdateWindowLabel',
     fallbackTargetId: 'settings-search-settings-about-autoUpdateLabel',
     tab: 'about',
@@ -90,6 +92,7 @@ export const aboutSettings = defineSettings({
     sectionKey: 'settings.tabs.about',
   },
   analyticsLabel: {
+    isVisible: ({ browser }) => !browser,
     id: 'settings.about.analyticsLabel',
     fallbackTargetId: 'settings-panel-about',
     tab: 'about',
@@ -100,6 +103,7 @@ export const aboutSettings = defineSettings({
     aliases: ['token', '模型用量', 'model usage'],
   },
   debugLogLabel: {
+    isVisible: ({ browser }) => !browser,
     id: 'settings.about.debugLogLabel',
     fallbackTargetId: 'settings-panel-about',
     tab: 'about',
@@ -109,6 +113,7 @@ export const aboutSettings = defineSettings({
     descriptionKey: 'settings.about.debugLogDescription',
   },
   logsDirLabel: {
+    descriptionKeyForContext: ({ browser }) => browser ? 'settings.browserLogs' : undefined,
     id: 'settings.about.logsDirLabel',
     fallbackTargetId: 'settings-panel-about',
     tab: 'about',
@@ -117,6 +122,7 @@ export const aboutSettings = defineSettings({
     sectionKey: 'settings.tabs.about',
   },
   logUploadCrashAutoLabel: {
+    isVisible: ({ browser }) => !browser,
     id: 'settings.about.logUpload.crashAutoLabel',
     fallbackTargetId: 'settings-panel-about',
     tab: 'about',
@@ -125,6 +131,7 @@ export const aboutSettings = defineSettings({
     sectionKey: 'settings.tabs.about',
   },
   logUploadUploadLabel: {
+    isVisible: ({ browser }) => !browser,
     id: 'settings.about.logUpload.uploadLabel',
     fallbackTargetId: 'settings-panel-about',
     tab: 'about',

@@ -196,6 +196,20 @@ describe('settings discoverability regressions', () => {
       }
     },
   );
+  it('indexes the browser catalog and service logs without desktop-only setup or credentials', () => {
+    const documents = buildSettingsSearchDocuments(searchI18n.t, TAB_IDS, {
+      ...searchContext, browser: true, mode: 'cloud', platform: 'linux',
+    });
+    const ids = documents.map(({ entry }) => entry.id);
+    expect(ids).toContain('plugins');
+    expect(ids).toContain('settings.about.logsDirLabel');
+    expect(ids).toContain('settings.about.hostVersionLabel');
+    for (const id of ['general.myQrCode', 'general.setupMigration', 'settings.memory.tidy.label',
+      'settings.about.logUpload.uploadLabel', 'settings.about.logUpload.crashAutoLabel', 'remoteControl.sshAccess']) {
+      expect(ids).not.toContain(id);
+    }
+  });
+
   it('keeps storage usage and locations searchable without desktop maintenance actions in browsers', () => {
     const documents = buildSettingsSearchDocuments(searchI18n.t, ['storage'], { ...searchContext, storageReadOnly: true });
     const ids = documents.map(({ entry }) => entry.id);

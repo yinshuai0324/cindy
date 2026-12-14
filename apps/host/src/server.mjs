@@ -54,14 +54,17 @@ function sessionCookie(viaLan, value) {
   return `${name}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${value ? 43200 : 0}${viaLan ? '; Secure' : ''}`;
 }
 
-async function webSettingsView(request, response, deps, views, errorCode, current) {
+async function webSettingsView(request, response, deps, views, errorCode, current, withParams = false) {
   const { cookie, origin } = request.headers;
   if (!views || !origin || request.headers.authorization !== undefined || !deps.webAuth.accepts(cookie)
     || !/^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? '')) {
     return send(response, 403, { error: 'PERMISSION_DENIED' });
   }
-  const body = await readJson(request, 2048);
-  if (!body || Object.keys(body).sort().join(',') !== 'dataOwnerId,ownerGeneration,view'
+  const body = await readJson(request, withParams ? 8192 : 2048);
+  const fields = withParams ? 'dataOwnerId,ownerGeneration,params,view' : 'dataOwnerId,ownerGeneration,view';
+  if (!body || Object.keys(body).sort().join(',') !== fields
+    || (withParams && (!Array.isArray(body.params) || body.params.length > 2
+      || body.params.some(value => value !== null && (typeof value !== 'string' || value.length > 4096))))
     || typeof body.view !== 'string' || !Object.hasOwn(views, body.view)) {
     return send(response, 400, { error: 'INVALID_PARAMS' });
   }
@@ -76,7 +79,7 @@ async function webSettingsView(request, response, deps, views, errorCode, curren
   response.once('close', abort);
   try {
     const owner = { dataOwnerId: body.dataOwnerId, ownerGeneration: body.ownerGeneration };
-    const result = await views[body.view]({ owner, signal: controller.signal });
+    const result = await views[body.view]({ owner, signal: controller.signal }, ...(withParams ? body.params : []));
     if (!valid()) return send(response, 409, { error: 'PRECONDITION_FAILED' });
     send(response, 200, result);
   } catch {
@@ -638,14 +641,15 @@ export function createHostServer(input) {
           send(response, result.status, result.body);
           return;
         }
-        if (url.pathname === '/api/billing/view' || url.pathname === '/api/storage/view') {
-          const storage = url.pathname === '/api/storage/view';
+        if (url.pathname === '/api/billing/view' || url.pathname === '/api/storage/view' || url.pathname === '/api/settings/view') {
+          const settings = url.pathname === '/api/settings/view';
+          const billing = url.pathname === '/api/billing/view';
           const hold = deps.profileHoldGeneration?.();
-          const held = storage && Boolean(deps.profileHold?.());
-          await webSettingsView(request, response, deps, storage ? deps.webStorage : deps.webBilling,
-            storage ? 'STORAGE_UNAVAILABLE' : 'BILLING_UNAVAILABLE', () =>
+          const held = !billing && Boolean(deps.profileHold?.());
+          await webSettingsView(request, response, deps, settings ? deps.webSettings : billing ? deps.webBilling : deps.webStorage,
+            settings ? 'SETTINGS_UNAVAILABLE' : billing ? 'BILLING_UNAVAILABLE' : 'STORAGE_UNAVAILABLE', () =>
               !request.aborted && !response.destroyed && !ownerRequestUnavailable() && ingressOwnerDrain === ownerDrainGeneration
-              && (!storage || (!held && !deps.profileHold?.() && hold === deps.profileHoldGeneration?.())));
+              && (billing || (!held && !deps.profileHold?.() && hold === deps.profileHoldGeneration?.())), settings);
           return;
         }
         if (url.pathname === '/api/device-link/control' || url.pathname === '/api/device-link/self') {

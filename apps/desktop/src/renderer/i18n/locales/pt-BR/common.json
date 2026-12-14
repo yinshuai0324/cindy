@@ -2181,6 +2181,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "Use o aplicativo Cindy para computador para esta ação.",
+    "browserReadOnly": "Esta visualização é somente leitura no navegador. Use o aplicativo Cindy para computador para fazer alterações.",
+    "browserLogs": "Execute este comando no terminal do Ubuntu para ver os registros do serviço.",
     "newChatDefaults": {
       "followLast": "Usar a última seleção",
       "title": "Permissão padrão para novas tarefas"

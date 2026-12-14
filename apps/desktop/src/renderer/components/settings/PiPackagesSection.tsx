@@ -1,3 +1,4 @@
+import { isBrowserHostClient } from '@/lib/isBrowserHostClient';
 import { Button } from '@/components/ui/button';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronRight, Puzzle, RefreshCw, Trash2 } from 'lucide-react';
@@ -167,6 +168,7 @@ function packageCompatibilityNoticeCount(pkg: PiPackageView): number {
 }
 
 export function PiPackagesSection() {
+  const browser = isBrowserHostClient();
   const { t } = useTranslation();
   const [source, setSource] = useState('');
   const [packages, setPackages] = useState<PiPackageView[]>([]);
@@ -187,6 +189,7 @@ export function PiPackagesSection() {
     try {
       const result = await window.electronAPI.maker.listPiPackages();
       if (!mountedRef.current || generation !== loadGenerationRef.current) return;
+      if (!Array.isArray(result?.packages) || typeof result.available !== 'boolean') throw new Error('INVALID_PI_PACKAGES');
       hasLoadedRef.current = true;
       setAvailable(result.available);
       setPackages(result.packages);
@@ -297,7 +300,7 @@ export function PiPackagesSection() {
       description={t('settings.piPackages.description')}
     >
 
-      <SettingsSection
+      {browser ? <p className="text-13 text-[var(--text-secondary)]">{t('settings.browserReadOnly')}</p> : <SettingsSection
         aria-labelledby="pi-extension-install-title"
         titleId="pi-extension-install-title"
         title={t('settings.piPackages.installSectionTitle')}
@@ -339,7 +342,7 @@ export function PiPackagesSection() {
             </p>
           </SettingsBlock>
         </SettingsCard>
-      </SettingsSection>
+      </SettingsSection>}
 
       <SettingsSection
         aria-labelledby="pi-extension-installed-title"
@@ -453,9 +456,9 @@ export function PiPackagesSection() {
                       <Spinner size={14} />
                     </span>
                   )}
-                  <Switch
+                  <Switch data-settings-search-action="Toggle a Pi extension"
                     checked={pkg.enabled}
-                    disabled={Boolean(busy) || !packageCanToggle}
+                    disabled={browser || Boolean(busy) || !packageCanToggle}
                     onCheckedChange={(enabled) => {
                       void runMutation('set-enabled', pkg.source, {
                         ...mutationTargetOption,
@@ -464,9 +467,9 @@ export function PiPackagesSection() {
                     }}
                     aria-label={t('settings.piPackages.toggleAria', { name: pkg.name })}
                   />
-                  <button
+                  <button data-settings-search-action="Update a Pi extension"
                     type="button"
-                    disabled={Boolean(busy) || !packageManageable}
+                    disabled={browser || Boolean(busy) || !packageManageable}
                     onClick={() => void runMutation('update', pkg.source, mutationTargetOption)}
                     aria-label={t('settings.piPackages.updateAria', { name: pkg.name })}
                     aria-busy={packageBusy && busy?.action === 'update'}
@@ -474,9 +477,9 @@ export function PiPackagesSection() {
                   >
                     <RefreshCw size={14} />
                   </button>
-                  <button
+                  <button data-settings-search-action="Remove a Pi extension"
                     type="button"
-                    disabled={Boolean(busy) || !packageManageable}
+                    disabled={browser || Boolean(busy) || !packageManageable}
                     onClick={() => void runMutation('remove', pkg.source, mutationTargetOption)}
                     aria-label={t('settings.piPackages.removeAria', { name: pkg.name })}
                     aria-busy={packageBusy && busy?.action === 'remove'}

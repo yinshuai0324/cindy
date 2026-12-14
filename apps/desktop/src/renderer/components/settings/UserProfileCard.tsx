@@ -1,3 +1,4 @@
+import { isBrowserHostClient } from '@/lib/isBrowserHostClient';
 import { Button } from '@/components/ui/button';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -37,6 +38,7 @@ function abbreviateUserId(id: string): string {
 }
 
 export function UserProfileCard() {
+  const browser = isBrowserHostClient();
   const { user, mode, exitLocalMode } = useAuth();
   const confirmDialog = useOptionalConfirmDialog();
   const { handleLogout } = useLogout();
@@ -163,9 +165,10 @@ export function UserProfileCard() {
       <button
         data-settings-search-action="Open the profile editor to change the name or avatar"
         type="button"
+        disabled={browser}
         onClick={() => setEditOpen(true)}
         aria-label={t('settings.userProfile.edit.open')}
-        title={t('settings.userProfile.edit.open')}
+        title={t(browser ? 'settings.desktopRequired' : 'settings.userProfile.edit.open')}
         className={cn(
           'group relative h-[52px] w-[52px] shrink-0 cursor-pointer rounded-full',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-soft)]',
@@ -204,9 +207,10 @@ export function UserProfileCard() {
           <button
             data-settings-search-action="Open the profile editor to change the name or avatar"
             type="button"
+            disabled={browser}
             onClick={() => setEditOpen(true)}
             aria-label={t('settings.userProfile.edit.open')}
-            title={t('settings.userProfile.edit.open')}
+            title={t(browser ? 'settings.desktopRequired' : 'settings.userProfile.edit.open')}
             className={cn(
               'flex h-7 w-7 shrink-0 items-center justify-center rounded-full',
               'text-[var(--text-tertiary)] transition-colors',
@@ -272,7 +276,7 @@ export function UserProfileCard() {
         )}
       </div>
 
-      {mode === 'cloud' && (
+      {mode === 'cloud' && !browser && (
         <Tip text={myQrCodeSetting.title} side="bottom">
           <Button
             ref={qrButtonRef}
@@ -315,6 +319,8 @@ export function UserProfileCard() {
             size="md"
             compact
             type="button"
+            disabled={browser}
+            title={browser ? t('settings.desktopRequired') : undefined}
             onClick={() => void openAddAccount()}
             aria-label={t('sidebar.user.menuAddAccount')}
           >

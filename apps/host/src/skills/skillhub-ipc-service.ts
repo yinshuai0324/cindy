@@ -183,6 +183,21 @@ function ownerPathPolicy(ownerId: string | null) {
   return { foreign, foreignSkill };
 }
 
+export function createWebSkillList(
+  getMaker: () => ReturnType<SkillhubPorts['getMaker']> | undefined,
+  roots: SkillhubPorts['getManagedSkillRoots'],
+) {
+  return async (ownerId: string) => {
+    const maker = getMaker();
+    if (!maker) throw new Error('HOST_NOT_READY');
+    const builtIn = builtInSkillDescriptors(getUserDataDir(), getAppDataDir());
+    const { foreignSkill } = ownerPathPolicy(ownerId);
+    const result = await runWithManagedSkillsRequestScope(
+      () => scanAllSkills({ projects: [] }, maker, roots(), builtIn), { passiveListing: true });
+    return result.skills.filter(skill => !foreignSkill(skill)).map(({ name, description }) => ({ name, description }));
+  };
+}
+
 export function createSkillhubIpcService(ports: SkillhubPorts) {
   const isOwnerCurrent = ports.isOwnerCurrent ?? isCurrentOwner;
   const isOwnerBoundaryPending = ports.isOwnerBoundaryPending ?? isAppSessionBoundaryPending;

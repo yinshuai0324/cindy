@@ -2133,6 +2133,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "Verwende für diese Aktion die Cindy-Desktop-App.",
+    "browserReadOnly": "Diese Ansicht ist im Browser schreibgeschützt. Nutze für Änderungen die Cindy-Desktop-App.",
+    "browserLogs": "Führe diesen Befehl im Ubuntu-Terminal aus, um die Dienstprotokolle zu sehen.",
     "newChatDefaults": {
       "followLast": "Letzte Auswahl verwenden",
       "title": "Standardberechtigung für neue Aufgaben"

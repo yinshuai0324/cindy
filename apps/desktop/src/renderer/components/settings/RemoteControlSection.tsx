@@ -1,3 +1,4 @@
+import { isBrowserHostClient } from '@/lib/isBrowserHostClient';
 import { remoteControlSettings } from './RemoteControlSection.settings-search';
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
@@ -119,7 +120,8 @@ export function RemoteControlSection({ children }: { children?: ReactNode }) {
   );
   const cloudComputerEntry = useCloudComputerEntry();
   const selfDevice = s.devices?.find((device) => device.isSelf);
-  const sshHosts = useSshDeviceHosts(deviceLinkAvailable);
+  const browser = isBrowserHostClient();
+  const sshHosts = useSshDeviceHosts(deviceLinkAvailable && !browser);
   const relay = useSelfHostedRelayState(deviceLinkAvailable);
   const peerLinks = usePeerLinks(deviceLinkAvailable && (deepLink.devicesOpen || v2.enabled));
   const relayName =
@@ -222,11 +224,11 @@ export function RemoteControlSection({ children }: { children?: ReactNode }) {
                                   <RemoteDesktopSetting />
                                   <RemoteTerminalSetting />
                                   <RemotePowerControlSetting />
-                                  <SshAccessSetting
+                                  {!browser && <SshAccessSetting
                                     selfName={selfDevice ? selfDeviceName(selfDevice) : undefined}
                                     selfDeviceId={selfDevice?.deviceId}
                                     deviceNames={deviceNames}
-                                  />
+                                  />}
                                 </div>
                               }
                               focusDeviceId={deepLink.focusDeviceId}
@@ -281,7 +283,8 @@ export function RemoteControlSection({ children }: { children?: ReactNode }) {
           open={sshOpen}
           onToggle={toggleSsh}
         >
-          <RemoteSection showTitle={false} />
+          {browser ? <p className="text-13 text-[var(--text-secondary)]">{t('settings.desktopRequired')}</p>
+            : <RemoteSection showTitle={false} />}
         </CollapsibleSubSection>
 
         {children}

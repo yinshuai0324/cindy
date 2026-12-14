@@ -2095,6 +2095,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "この操作には Cindy デスクトップアプリを使用してください。",
+    "browserReadOnly": "ブラウザーでは閲覧のみ可能です。変更には Cindy デスクトップアプリを使用してください。",
+    "browserLogs": "Ubuntu の端末で次のコマンドを実行すると、サービスのログが表示されます。",
     "newChatDefaults": {
       "followLast": "前回の選択を使う",
       "title": "新しいタスクのデフォルト権限"

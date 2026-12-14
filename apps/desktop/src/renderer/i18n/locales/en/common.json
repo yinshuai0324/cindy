@@ -2133,6 +2133,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "Use the Cindy desktop app for this action.",
+    "browserReadOnly": "This view is read-only in the browser. Use the Cindy desktop app to make changes.",
+    "browserLogs": "Run this command in your Ubuntu terminal to view service logs.",
     "newChatDefaults": {
       "followLast": "Use last selection",
       "title": "Default permission for new sessions"

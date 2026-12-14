@@ -1,3 +1,4 @@
+import { isBrowserHostClient } from '@/lib/isBrowserHostClient';
 import { personalizationDetailsSettings } from './PersonalizationDetails.settings-search';
 import { bootstrapMemorySettingsFromMain, writeMakerMemorySettings } from '@/lib/memorySettingsStore';
 import { useOptionalDataOwnerGeneration } from '@/contexts/AuthContext';
@@ -141,7 +142,7 @@ function MemorySectionForOwner() {
     void window.electronAPI.maker.memoryGetSettingsState().then(settings => {
       if (cancelled) return;
       setSettingsCustomized(settings.isCustomized);
-      setSettingsRead(settings.legacyMigrationPending ? 'pending' : 'ready');
+      setSettingsRead(settings.legacyMigrationPending && !isBrowserHostClient() ? 'pending' : 'ready');
     }).catch(() => {
       if (!cancelled) setSettingsRead('failed');
     });
@@ -378,7 +379,7 @@ function MemorySectionForOwner() {
       handleMakerReset={handleMakerReset}
       handleToggle={handleToggle}
       handleReset={handleReset}
-      tidyControl={{
+      tidyControl={isBrowserHostClient() ? undefined : {
         cadence: tidyCadence,
         cadencePending: tidyCadencePending,
         running: tidyRunning,
@@ -421,6 +422,7 @@ export function MemorySectionView({
   tidyControl?: MemoryTidyControl;
 }) {
   const { t } = useTranslation();
+  const browser = isBrowserHostClient();
   const tidyCadenceOptions = useMemo(() => ([
     { value: 'weekly', label: t('settings.memory.tidy.cadences.weekly') },
     { value: 'biweekly', label: t('settings.memory.tidy.cadences.biweekly') },
@@ -435,11 +437,12 @@ export function MemorySectionView({
       action={
         headingStatus ?? <DefaultOverrideControls
           isCustomized={settingsCustomized}
-          disabled={makerTogglePending}
+          disabled={browser || makerTogglePending}
           onReset={() => void handleResetSettings()}
         />
       }
     >
+      {browser && <p className="text-13 text-[var(--text-secondary)]">{t('settings.browserReadOnly')}</p>}
       <SettingsCard>
         <SettingsRow
           lead={
@@ -466,7 +469,7 @@ export function MemorySectionView({
               </Button>}
               <Switch data-setting-id={personalizationDetailsSettings.memoryMakerLabel.id}
                 checked={makerEnabled}
-                disabled={makerResetPending || makerTogglePending}
+                disabled={browser || makerResetPending || makerTogglePending}
                 onCheckedChange={(v) => void handleMakerToggle(v)}
                 aria-label={t('settings.memory.maker.toggleAria')}
               />
@@ -479,7 +482,7 @@ export function MemorySectionView({
                     type="button"
                     className="w-7 px-0"
                     onClick={() => void handleMakerReset()}
-                    disabled={makerResetPending || makerTogglePending}
+                    disabled={browser || makerResetPending || makerTogglePending}
                     aria-label={t('settings.memory.maker.resetAria')}
                   >
                     <Eraser size={15} aria-hidden />
@@ -495,7 +498,7 @@ export function MemorySectionView({
           const supported = slot.enabled !== null;
           const loading = slot.enabled === undefined;
           const checked = slot.enabled === true;
-          const disabled = !supported || slot.pending || loading;
+          const disabled = browser || !supported || slot.pending || loading;
           const definition = agent.kind === 'claude-code' ? personalizationDetailsSettings.memoryAgentsClaudeCodeLabel : personalizationDetailsSettings.memoryAgentsCodexLabel;
           const label = t(definition.titleKey);
           const description = t(definition.descriptionKey);

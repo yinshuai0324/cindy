@@ -210,10 +210,11 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   const orderKey = ownerId => `cindy:web:provider-order:v1:${bytesToHex(sha256(ownerId))}`;
   const readBilling = view => readSettingsView('/billing/view', view);
   const readStorage = view => readSettingsView('/storage/view', view);
-  async function readSettingsView(path, view) {
+  const readSetting = (view, ...params) => readSettingsView('/settings/view', view, params);
+  async function readSettingsView(path, view, params) {
     const owner = ownerStamp();
     if (!owner.dataOwnerId) throw new Error('ACCOUNT_REAUTH_REQUIRED');
-    const result = await rpc(path, { ...owner, view });
+    const result = await rpc(path, { ...owner, view, ...(params && { params }) });
     const current = ownerStamp();
     if (owner.dataOwnerId !== current.dataOwnerId || owner.ownerGeneration !== current.ownerGeneration) {
       throw new Error('OWNER_CHANGED');
@@ -372,7 +373,6 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     }),
     pluginRuns: Object.freeze({ runs: [] }),
     emptyList: Object.freeze([]),
-    memorySettings: Object.freeze({ maker: true, claudeCode: true, codex: true, pi: true }),
     gitSafetyOff: Object.freeze({ mode: 'off' }),
     claimDenied: Object.freeze({ claimed: false }),
     emptyOverrides: Object.freeze({}),
@@ -533,8 +533,6 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
           return [];
         case 'shared-provider-ids':
           return { ready: false, providerIds: [] };
-        case 'get-run-limits':
-          return { limits: null, ready: false };
         default: {
           const error = new Error(`provider sharing is not available on cindy-host yet (${action})`);
           error.code = 'HOST_CHANNEL_UNSUPPORTED';
@@ -609,14 +607,34 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     }),
     'maker.syncModelVisibility': () => undefined,
     'ghosts.listPickerModels': () => STATIC.emptyList,
-    'maker.memoryGetSettings': () => STATIC.memorySettings,
-    'maker.memoryGetSettingsState': () => ({ ...STATIC.memorySettings, isCustomized: false, customizedKeys: [], defaults: STATIC.memorySettings }),
-    'maker.memoryGet': () => ({ enabled: true, source: 'host-runtime' }),
+    'maker.memoryGetSettings': () => readSetting('memory'),
+    'maker.memoryGetSettingsState': () => readSetting('memory'),
+    'maker.memoryEntries.scopes': () => readSetting('memoryScopes'),
+    'maker.memoryEntries.list': ([scope, query]) => readSetting('memoryList', scope, query),
+    'maker.memoryEntries.read': ([scope, name]) => readSetting('memoryEntry', scope, name),
+    'maker.codexCompactionGet': () => readSetting('codexCompaction'),
+    'maker.listPiPackages': () => readSetting('piPackages'),
+    'maker.listMcpDuplicates': () => readSetting('duplicates'),
+    'maker.listProviderPresets': () => readSetting('providerPresets'),
+    'maker.subagentModelSettingsGet': () => readSetting('subagents'),
+    'maker.auxiliaryModelSettingsGet': () => readSetting('auxiliary'),
+    'maker.auxiliaryModelHealthGet': () => readSetting('auxiliaryHealth'),
+    'maker.auxiliaryModelRouteHealthGet': () => readSetting('auxiliaryRoute'),
+    'terminal.getDefaultShellPref': () => rpc('/terminal/get-default-shell-pref', { owner: ownerStamp() }),
+    'terminal.listAvailableShells': () => rpc('/terminal/list-available-shells', { owner: ownerStamp() }),
+    'webSettings.catalog': ([kind, query, cursor]) => {
+      if (!['installed', 'plugins', 'skills', 'localSkills'].includes(kind)) throw new TypeError('Unknown catalog');
+      return readSetting(kind, query, cursor);
+    },
+    'maker.memoryGet': async ([agent]) => {
+      const settings = await readSetting('memory');
+      return { enabled: settings[agent === 'claude-code' ? 'claudeCode' : agent], source: 'host-runtime' };
+    },
     'maker.memorySet': () => unsupported('maker.memorySet'),
     'maker.memoryReset': () => unsupported('maker.memoryReset'),
     'maker.makerMemorySetEnabled': () => unsupported('maker.makerMemorySetEnabled'),
     'maker.makerMemoryReset': () => unsupported('maker.makerMemoryReset'),
-    'maker.memoryPreserveLegacyMakerDisabled': () => STATIC.memorySettings,
+    'maker.memoryPreserveLegacyMakerDisabled': () => unsupported('maker.memoryPreserveLegacyMakerDisabled'),
     'voiceInput.getReadinessCached': () => STATIC.voiceNotReady,
     'voiceInput.getMicrophonePermissionCached': () => STATIC.voicePermissions.microphone,
     'voiceInput.getSystemPermissionsCached': () => STATIC.voicePermissions,
@@ -677,6 +695,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'localDb.bots.workbench.followScopes': () => STATIC.emptyList,
     'sharedTask.account': () => STATIC.emptyList,
     'sharedTask.host': () => null,
+    'companionImport.sources': () => STATIC.emptyList,
     'localDb.sessionImport.scan': () => ({
       candidates: STATIC.emptyList,
       hiddenCounts: { cindy: 0, temp: 0, internal: 0, imported: 0 },
@@ -696,8 +715,11 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'openExternal': ([url]) => {
       if (!/^https:\/\/cindy\.(?:cn|app)\/(?:terms|privacy)$/.test(url)
         && url !== 'https://open.feishu.cn/app' && url !== 'https://open.larksuite.com/app'
+        && url !== 'https://share.cindy.com.cn/g/cindy' && url !== 'https://share.cindy.app/g/cindy'
+        && url !== 'https://x.com/making_cindy' && url !== 'https://xhslink.com/m/XmfveHjLlL'
         && !feishuRegistration.canOpen(url)) return unsupported('openExternal');
       window.open(url, '_blank', 'noopener,noreferrer');
+      return { success: true };
     },
     'authGetLoginState': browserLoginState,
     'authDispatchLoginAction': ([action]) => dispatchBrowserLogin(action),
@@ -1055,14 +1077,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'maker.prewarmSession': () => undefined,
     'maker.piKernel.getState': () => STATIC.piKernelState,
     'maker.piKernel.install': () => unsupported('maker.piKernel.install'),
-    'maker.agent.getBinaryVersion': (args) => ({
-      kind: args?.[0] ?? 'claude-code',
-      binaryPath: args?.[0] ?? null,
-      version: '1.4.0',
-      latestVersion: null,
-      updateAvailable: false,
-      latestCheckFailed: false,
-    }),
+    'maker.agent.getBinaryVersion': ([kind]) => readSetting('version', kind),
     'maker.getGoalStatus': () => null,
     'maker.setGoal': () => unsupported('maker.setGoal'),
     'maker.clearGoal': () => unsupported('maker.clearGoal'),
@@ -1132,7 +1147,8 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   function unsupported(path) {
     (window.__cindyRpcFailures ??= []).push({ path, error: 'unsupported' });
     if (window.__cindyRpcFailures.length > 200) window.__cindyRpcFailures.shift();
-    if (path.startsWith('billing.') || path.startsWith('cindyMediaStorage.') || path.startsWith('localDb.maintenance.')) {
+    if (path === 'previewManualLogUpload' || path === 'remoteSsh.listLocalKeys'
+      || path.startsWith('billing.') || path.startsWith('cindyMediaStorage.') || path.startsWith('localDb.maintenance.')) {
       return Promise.reject(unsupportedHostChannel(path));
     }
     const method = path.split('.').at(-1);
@@ -1318,7 +1334,20 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   const VALUE_CHANNELS = Object.freeze({
     'hostConnection.client': 'browser',
     'voiceInput.supportsGlobalShortcut': false,
+    'setupMigration': undefined,
     'localDb.migration.observeHost': undefined,
+    'localDb.sessions.interruptedAwaitingAnswer': undefined,
+    'maker.botGroupOutboxCommand': undefined,
+    'maker.memoryTidyStatus': undefined,
+    'maker.getModelImageInputOverride': undefined,
+    'maker.setModelImageInputOverride': undefined,
+    'maker.memoryTidySetCadence': undefined,
+    'appearanceSettings.wallpaperPlaylist': undefined,
+    'providerShare.readReceivedNotes': undefined,
+    'botImConnection.list': undefined,
+    'botImConnection.getPersonalReplyTarget': undefined,
+    'hookControl.getSharedProjectPrefs': undefined,
+    'previewStructuredDiagnostics': undefined,
     'cindyMediaStorage.reportDraftUrls': () => undefined,
     'mainConfirmation.notifyReady': () => undefined,
     'osRelease': window.__cindyBoot?.osRelease ?? '',

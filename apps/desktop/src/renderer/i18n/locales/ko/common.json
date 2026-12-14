@@ -2095,6 +2095,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "이 작업은 Cindy 데스크톱 앱에서 진행하세요.",
+    "browserReadOnly": "브라우저에서는 읽기만 가능합니다. 변경하려면 Cindy 데스크톱 앱을 사용하세요.",
+    "browserLogs": "Ubuntu 터미널에서 다음 명령을 실행하여 서비스 로그를 확인하세요.",
     "newChatDefaults": {
       "followLast": "이전 선택 사용",
       "title": "새 작업의 기본 권한"

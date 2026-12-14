@@ -33,6 +33,7 @@ export const generalSettings = defineSettings({
     keywordKeys: ['settings.contactChange.codeLabel'],
   },
   myQrCode: {
+    isVisible: ({ browser }) => !browser,
     id: 'general.myQrCode',
     tab: 'general',
     targetId: 'settings-search-target-general-my-qr-code',
@@ -51,6 +52,7 @@ export const generalSettings = defineSettings({
     aliases: ['guide', 'onboarding', 'get started', 'welcome', '引导', '新手', '开始使用'],
   },
   setupMigration: {
+    isVisible: ({ browser }) => !browser,
     id: 'general.setupMigration',
     tab: 'general',
     targetId: 'settings-setup-migration',

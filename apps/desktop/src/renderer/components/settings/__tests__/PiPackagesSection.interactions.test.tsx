@@ -96,6 +96,23 @@ describe('PiPackagesSection interaction state machine', () => {
     Reflect.deleteProperty(window, 'electronAPI');
   });
 
+  it('keeps an invalid package list inside the section and offers retry', async () => {
+    installElectronApi({ listPiPackages: vi.fn(async () => []) });
+    render(<PiPackagesSection />);
+    expect((await screen.findByRole('alert')).textContent).toContain('settings.piPackages.loadFailed');
+    expect(screen.getByRole('button', { name: 'settings.piPackages.retry' })).toBeTruthy();
+  });
+
+  it('shows the installed extensions without offering native mutations in a browser', async () => {
+    installElectronApi();
+    Object.assign(window.electronAPI, { hostConnection: { client: 'browser' } });
+    render(<PiPackagesSection />);
+    expect(await screen.findByText('sample-extension-1')).toBeTruthy();
+    expect(screen.getByText('settings.browserReadOnly')).toBeTruthy();
+    expect(screen.queryByText('settings.piPackages.installSectionTitle')).toBeNull();
+    expect(screen.getAllByRole('switch').every(element => (element as HTMLButtonElement).disabled)).toBe(true);
+  });
+
   it('shows a persistent load error with retry instead of a false empty state', async () => {
     const listPiPackages = vi
       .fn()

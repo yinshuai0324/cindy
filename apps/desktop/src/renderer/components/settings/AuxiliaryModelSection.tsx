@@ -1,3 +1,4 @@
+import { isBrowserHostClient } from '@/lib/isBrowserHostClient';
 import { AuxiliaryErrorDetail, auxiliaryErrorSummary } from './AuxiliaryErrorDetail';
 import { personalizationDetailsSettings } from './PersonalizationDetails.settings-search';
 import { useAppSettingsRevision } from '@/hooks/useAppSettingsRevision';
@@ -67,6 +68,7 @@ export function AuxiliaryModelSection() {
       void window.electronAPI.maker
         .auxiliaryModelSettingsGet()
         .then((next) => {
+          if (!Array.isArray(next?.models) || !Array.isArray(next.options)) throw new Error('INVALID_AUXILIARY_SETTINGS');
           if (!disposed) {
             setSettings(next);
           }
@@ -220,6 +222,7 @@ export function AuxiliaryModelSectionView({
   const automaticChain = AUTO_AUXILIARY_MODEL_CHAIN_I18N_KEYS.map((key) =>
     t(`settings.auxiliaryModels.chain.${key}`),
   ).join(' → ');
+  const readOnly = isBrowserHostClient();
   const mode: AuxiliaryModelMode = showCustom ? 'custom' : 'automatic';
 
   const discardFeedback = () => {
@@ -298,7 +301,7 @@ export function AuxiliaryModelSectionView({
                 <DefaultOverrideControls
                   isCustomized={customized || drafting}
                   showCustomizedBadge={customized}
-                  disabled={pending}
+                  disabled={readOnly || pending}
                   onReset={() => {
                     if (!customized) {
                       discardFeedback();
@@ -315,7 +318,7 @@ export function AuxiliaryModelSectionView({
                   size="sm"
                   type="button"
                   data-settings-search-action="Test and save the selected auxiliary models"
-                  disabled={pending || (!hasDraftChanges && !needsRetest && saveState !== 'failed')}
+                  disabled={readOnly || pending || (!hasDraftChanges && !needsRetest && saveState !== 'failed')}
                   onClick={() => void save(activeModels)}
                 >
                   {pending
@@ -335,7 +338,7 @@ export function AuxiliaryModelSectionView({
                   ),
                 }))}
                 onValueChange={(value) => selectMode(value as AuxiliaryModelMode)}
-                disabled={pending}
+                disabled={readOnly || pending}
                 width="sm"
                 className="shrink"
               />
@@ -411,7 +414,7 @@ export function AuxiliaryModelSectionView({
                         budgetLabel={t('settings.auxiliaryModels.budget')}
                         subscriptionLabel={t('settings.auxiliaryModels.subscription')}
                         groupByProvider
-                        disabled={pending || (index > 0 && !activeModels[index - 1])}
+                        disabled={readOnly || pending || (index > 0 && !activeModels[index - 1])}
                       />
                     </div>
                   }

@@ -21,6 +21,7 @@ test('every path server.mjs answers itself is classified for a desktop hold', ()
     '/api/auth/logout': 'exception: sign-out updates the shared account vault under its cross-process lock',
     'startsWith:/api/auth/web-login/': 'refused: the Host login flow checks profile availability before account adoption',
     '/api/feishu/registration': 'refused: the paired session and hold generation are rechecked before saving through Feishu control',
+    '/api/settings/view': 'refused: browser settings reads check owner and profile hold generation before and after reading',
     '/api/storage/view': 'refused: storage views check the active account and profile hold generation before and after reading',
     '/api/billing/view': 'none: reads projected billing views for the active account',
     '/api/device-link/control': 'device link settings use the remote control admission checks and allow disabling during a hold',

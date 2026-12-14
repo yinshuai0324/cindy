@@ -2181,6 +2181,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "Utilisez l’application de bureau Cindy pour cette action.",
+    "browserReadOnly": "Cette vue est en lecture seule dans le navigateur. Utilisez l’application de bureau Cindy pour la modifier.",
+    "browserLogs": "Exécutez cette commande dans le terminal Ubuntu pour consulter les journaux du service.",
     "newChatDefaults": {
       "followLast": "Reprendre le dernier choix",
       "title": "Autorisation par défaut des nouvelles tâches"

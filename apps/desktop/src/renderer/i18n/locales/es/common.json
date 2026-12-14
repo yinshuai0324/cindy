@@ -2181,6 +2181,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "Usa la aplicación de escritorio de Cindy para esta acción.",
+    "browserReadOnly": "Esta vista es de solo lectura en el navegador. Usa la aplicación de escritorio de Cindy para hacer cambios.",
+    "browserLogs": "Ejecuta este comando en la terminal de Ubuntu para ver los registros del servicio.",
     "newChatDefaults": {
       "followLast": "Usar la última selección",
       "title": "Permiso predeterminado para nuevas tareas"

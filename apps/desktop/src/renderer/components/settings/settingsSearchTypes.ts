@@ -11,6 +11,7 @@ export interface SettingsSearchContext extends ImBotIdentity {
   linuxTrayCardAvailable?: boolean;
   voiceInput?: { serviceMode: 'cindy' | 'byok'; asrProvider: string };
   storageReadOnly?: boolean;
+  browser?: boolean;
   voiceReadOnly?: boolean;
   voiceRefinementEnabled?: boolean;
   voiceGlobalShortcutSupported?: boolean;

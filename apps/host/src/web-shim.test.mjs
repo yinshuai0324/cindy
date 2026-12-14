@@ -918,3 +918,48 @@ test('web login renders actual providers, waits for the interactive action, and 
   assert.deepEqual(b.redirects, ['/']);
   assert.ok(b.calls.every(call => call.credentials === 'same-origin'));
 });
+
+test('browser settings read real host data and discard replies when the owner changes', async () => {
+  const boot = { auth: { ownerId: 'owner', ownerGeneration: 2 } };
+  const b = browser((_url, body) => ({ view: body?.view }), `window.__cindyBoot = ${JSON.stringify(boot)};\n${source}`);
+  const { maker, terminal, webSettings } = b.api;
+  assert.equal((await maker.memoryEntries.list('user', 'query')).view, 'memoryList');
+  assert.deepEqual(b.calls[0], { url: '/api/settings/view', credentials: 'same-origin',
+    body: { view: 'memoryList', dataOwnerId: 'owner', ownerGeneration: 2, params: ['user', 'query'] } });
+  assert.equal((await maker.memoryEntries.scopes()).view, 'memoryScopes');
+  assert.equal((await maker.memoryEntries.read('user', 'test.md')).view, 'memoryEntry');
+  assert.equal((await maker.listPiPackages()).view, 'piPackages');
+  assert.equal((await maker.codexCompactionGet()).view, 'codexCompaction');
+  assert.equal((await maker.listMcpDuplicates()).view, 'duplicates');
+  assert.equal((await maker.agent.getBinaryVersion('codex')).view, 'version');
+  assert.equal((await maker.listProviderPresets()).view, 'providerPresets');
+  assert.equal((await maker.auxiliaryModelSettingsGet()).view, 'auxiliary');
+  for (const view of ['installed', 'plugins', 'localSkills', 'skills']) {
+    assert.equal((await webSettings.catalog(view, '', null)).view, view);
+  }
+  assert.throws(() => webSettings.catalog('memoryEntry'), /Unknown catalog/);
+  await terminal.listAvailableShells();
+  await terminal.getDefaultShellPref();
+  assert.deepEqual(b.calls.slice(-2).map(call => call.url),
+    ['/api/terminal/list-available-shells', '/api/terminal/get-default-shell-pref']);
+  assert.deepEqual(b.calls.at(-1).body.owner, { dataOwnerId: 'owner', ownerGeneration: 2 });
+  const read = maker.listPiPackages();
+  b.window.__cindyBoot.auth.ownerGeneration++;
+  await assert.rejects(read, /OWNER_CHANGED/);
+  b.window.__cindyBoot.auth.ownerId = null;
+  await assert.rejects(maker.memoryEntries.scopes(), /ACCOUNT_REAUTH_REQUIRED/);
+});
+
+test('desktop-only settings never fabricate previews, SSH keys or writable sharing limits', async () => {
+  const b = browser();
+  assert.equal((await b.api.companionImport.sources()).length, 0);
+  assert.equal(b.api.maker.memoryTidyStatus, undefined);
+  assert.equal(b.api.appearanceSettings.wallpaperPlaylist, undefined);
+  await assert.rejects(b.api.previewManualLogUpload(), /HOST_CHANNEL_UNSUPPORTED/);
+  await assert.rejects(b.api.remoteSsh.listLocalKeys(), /HOST_CHANNEL_UNSUPPORTED/);
+  await assert.rejects(b.api.providerShare.command({ action: 'get-run-limits' }), { code: 'HOST_CHANNEL_UNSUPPORTED' });
+  await assert.rejects(b.api.openExternal('https://share.cindy.com.cn/g/cindy?redirect=elsewhere'), /HOST_CHANNEL_UNSUPPORTED/);
+  assert.equal((await b.api.openExternal('https://share.cindy.com.cn/g/cindy')).success, true);
+  assert.equal(b.opened.length, 1);
+  assert.equal(b.calls.length, 0);
+});

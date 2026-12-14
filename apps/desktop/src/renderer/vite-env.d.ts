@@ -1298,6 +1298,12 @@ interface ElectronAPI {
   };
 
   hostClientMode?: boolean;
+  webSettings?: {
+    catalog(kind: 'installed' | 'plugins' | 'skills' | 'localSkills', query: string, cursor: string | null): Promise<{
+      items: Array<{ name: string; description?: string | null; version?: string }>;
+      nextCursor: string | null;
+    }>;
+  };
   hostConnection?: import('@cindy/maker-shared/host-event-stream').HostConnectionApi;
   performanceTrace: import('../shared/performanceTrace').PerformanceTraceAPI;
   localAgent: import('../shared/localAgent').LocalAgentSettingsApi;

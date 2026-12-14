@@ -98,6 +98,7 @@ export const personalizationDetailsSettings = defineSettings({
     descriptionKey: 'settings.memory.agents.codex.description',
   },
   memoryTidyLabel: {
+    isVisible: ({ browser }) => !browser,
     id: 'settings.memory.tidy.label',
     fallbackTargetId: 'settings-search-target-personalization-memory',
     tab: 'personalization',

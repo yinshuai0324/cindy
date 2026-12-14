@@ -1,3 +1,4 @@
+import { isBrowserHostClient } from '@/lib/isBrowserHostClient';
 import { helpSettings } from './HelpSection.settings-search';
 import {
   officialCommunityGroupAddress,
@@ -27,7 +28,7 @@ export function HelpSection({ onAskHelp }: HelpSectionProps) {
   const isLinux = window.electronAPI?.platform === 'linux';
 
   const handleOpenCommunityGroup = async () => {
-    if (authUser && !isSecondaryWindow()) {
+    if (authUser && !isSecondaryWindow() && !isBrowserHostClient()) {
       requestPublicGroup(officialCommunityGroupAddress(CURRENT_CINDY_REGION));
       return;
     }

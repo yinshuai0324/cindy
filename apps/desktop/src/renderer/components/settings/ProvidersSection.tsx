@@ -914,6 +914,9 @@ function DetailHeader({
       >
         {shownDetail && <div className="px-5 pb-4">{shownDetail}</div>}
         {provider?.subscriptionFastPolicy && can('modelSettings') && <div className="px-5 pb-4"><SubscriptionFastSetting key={provider.id} provider={provider} deviceId={target.kind === 'remote' ? target.deviceId : undefined} /></div>}
+        {subscriptionKind && target.kind === 'local' && target.browser && (
+          <p className="px-5 pb-4 text-13 text-[var(--text-secondary)]">{t('settings.browserReadOnly')}</p>
+        )}
         {accountList && subscriptionPool && subscriptionKind && (
           <SubscriptionAccountsSection
             key={subscriptionPool}
@@ -3948,6 +3951,9 @@ export function ProvidersSection({ routing = false, onRoutingChange }: {
             <Activity mode={effectiveRouting ? 'visible' : 'hidden'}>
               <div ref={routingPaneRef} id="settings-panel-model-groups" data-testid="provider-routing-pane" className="min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-5">
                 <Suspense fallback={<div role="status" className="py-1 text-13 leading-[1.5] text-[var(--text-secondary)]">{t('ccAgent.common.loading')}</div>}>
+                  {target.kind === 'local' && target.browser && (
+                    <p className="mb-3 text-13 text-[var(--text-secondary)]">{t('settings.browserReadOnly')}</p>
+                  )}
                   <ModelGroupsSection hideAccounts={hideAccounts} scrollRef={routingPaneRef} focusProvider={routingFocus} focusRoute={routingRouteFocus}
                     focusBuddyDevice={routingBuddyFocus} providerOpener={providerOpener} taskRouteIndex={taskRouteIndex} />
                 </Suspense>

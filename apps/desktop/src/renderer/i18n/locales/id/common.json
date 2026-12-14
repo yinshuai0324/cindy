@@ -2130,6 +2130,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "Gunakan aplikasi desktop Cindy untuk tindakan ini.",
+    "browserReadOnly": "Tampilan ini hanya dapat dibaca di browser. Gunakan aplikasi desktop Cindy untuk melakukan perubahan.",
+    "browserLogs": "Jalankan perintah ini di terminal Ubuntu untuk melihat log layanan.",
     "newChatDefaults": {
       "followLast": "Gunakan pilihan terakhir",
       "title": "Izin bawaan untuk tugas baru"

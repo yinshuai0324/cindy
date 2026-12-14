@@ -2095,6 +2095,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "这项操作需要在 Cindy 桌面端完成。",
+    "browserReadOnly": "网页仅供查看。要修改这些设置，请使用 Cindy 桌面端。",
+    "browserLogs": "请在 Ubuntu 终端运行以下命令查看服务日志。",
     "newChatDefaults": {
       "followLast": "跟随上一次选择",
       "title": "新任务默认权限"

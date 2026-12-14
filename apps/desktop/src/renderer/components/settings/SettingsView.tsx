@@ -1,3 +1,4 @@
+import { isBrowserHostClient } from '@/lib/isBrowserHostClient';
 import { generalSettings } from './GeneralSettings.settings-search';
 import { billingSettings } from './BillingSettings.settings-search';
 import { usageHistorySettings } from './usage/UsageHistorySection.settings-search';
@@ -410,6 +411,7 @@ function SettingsViewContent() {
       ),
     [canAccessBilling, canAccessUsage, isMac],
   );
+  const browser = isBrowserHostClient();
   const searchContext = useMemo<SettingsSearchContext>(() => ({
     locale,
     wallpaperMotionAvailable,
@@ -423,8 +425,9 @@ function SettingsViewContent() {
     hostClientMode: window.electronAPI?.hostClientMode,
     linuxTrayCardAvailable: linuxTrayCard.available,
     voiceRefinementEnabled,
-    storageReadOnly: window.electronAPI?.hostConnection?.client === 'browser',
-    voiceReadOnly: window.electronAPI?.hostConnection?.client === 'browser',
+    browser,
+    storageReadOnly: browser,
+    voiceReadOnly: browser,
     voiceGlobalShortcutSupported: window.electronAPI?.voiceInput?.supportsGlobalShortcut,
     speakerFilter: speakerFilterStatus ? {
       supported: speakerFilterStatus.supported, enrolled: speakerFilterStatus.enrolled,
@@ -442,7 +445,7 @@ function SettingsViewContent() {
     } : undefined,
     canAccessCloudInstances,
     managedCloudInstance,
-  }), [locale, wallpaperMotionAvailable, mode, user?.membershipKind, linuxTrayCard.available, voiceModelSelection.ready, voiceModelSelection.selection, voiceRefinementEnabled, speakerFilterStatus?.supported, speakerFilterStatus?.enrolled, agentIslandEnabled, agentIslandSupported, agentIslandSoundEnabled, agentIslandLiveActivitySupported, agentIslandLiveActivity, canAccessCloudInstances]);
+  }), [browser, locale, wallpaperMotionAvailable, mode, user?.membershipKind, linuxTrayCard.available, voiceModelSelection.ready, voiceModelSelection.selection, voiceRefinementEnabled, speakerFilterStatus?.supported, speakerFilterStatus?.enrolled, agentIslandEnabled, agentIslandSupported, agentIslandSoundEnabled, agentIslandLiveActivitySupported, agentIslandLiveActivity, canAccessCloudInstances]);
   const requestedEntry = selectedPluginPage
     ? pluginSearchDocuments.find(document => document.page.id === selectedPluginPage.id && document.entry.id === rawSection)?.entry ?? null
     : resolveSettingsSearchEntry(activeTab, searchParams.get('section'));
@@ -604,9 +607,11 @@ function SettingsViewContent() {
                   <FirstRunGuideSection />
                 </section>
 
-                <section id="settings-setup-migration" aria-label={t('setupMigration.settings.title')}>
-                  <SetupMigrationSection />
-                </section>
+                {!searchContext.browser && (
+                  <section id="settings-setup-migration" aria-label={t('setupMigration.settings.title')}>
+                    <SetupMigrationSection />
+                  </section>
+                )}
 
                 <section id={generalSettings.experimental.targetId} aria-label={t(generalSettings.experimental.titleKey)}>
                   <ExperimentalSection />

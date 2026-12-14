@@ -1,3 +1,4 @@
+import { isBrowserHostClient } from '@/lib/isBrowserHostClient';
 import { imBotSettings } from './ImBotSection.settings-search';
 
 import {
@@ -532,7 +533,9 @@ function ImBotPages({
       <SettingsPageScope>
         <div ref={rootRef} className={cn('flex min-w-0 flex-col', appHeaderShown && 'gap-9 [&>*:first-child]:-mb-3')}>
           {content}
-          {cindyGroupAvailable || officialShow === 'projects' ? (
+          {isBrowserHostClient() ? (
+            officialShow !== 'list' && <p className="text-13 text-[var(--text-secondary)]">{t('settings.desktopRequired')}</p>
+          ) : cindyGroupAvailable || officialShow === 'projects' ? (
             <HookConnectionsSection show={officialShow} onSummary={cindyGroupAvailable ? setOfficial : undefined} />
           ) : null}
           {personalPart && nav && desktopOnlyTakeover(nav.app) && (
