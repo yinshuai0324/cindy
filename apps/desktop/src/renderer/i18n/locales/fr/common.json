@@ -3599,6 +3599,7 @@
     "voiceInput": {
       "title": "Voix",
       "description": "Configure la conversation vocale globale, la reconnaissance partagée (micro, langue, empreinte vocale, dictionnaire) et la dictée.",
+      "browserHint": "Consultez ici les préférences vocales, le dictionnaire et l’historique de transcription de cet hôte. Pour utiliser le micro, lancer une conversation vocale ou modifier les réglages, ouvrez Paramètres → Voix dans l’application de bureau Cindy.",
       "saveFailed": "Impossible d'enregistrer les paramètres de saisie vocale : {{message}}",
       "sections": {
         "serviceSource": "Source du service",
@@ -3851,6 +3852,7 @@
             }
           },
           "editAriaLabel": "Modifier l'entrée du dictionnaire",
+          "noSearchResults": "Aucune entrée correspondante.",
           "emptyAll": "Aucune entrée dans le dictionnaire pour le moment.",
           "emptyManual": "Aucun terme ajouté manuellement pour le moment.",
           "emptyAutomatic": "Aucun terme ajouté automatiquement pour le moment.",

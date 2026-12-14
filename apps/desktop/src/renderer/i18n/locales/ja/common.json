@@ -3513,6 +3513,7 @@
     "voiceInput": {
       "title": "音声",
       "description": "グローバル音声会話、共通認識機能（マイク、言語、声紋、辞書）、音声入力の設定を行います。",
+      "browserHint": "ここではホストの音声設定、辞書、認識履歴を確認できます。マイクの使用、音声会話、設定の変更には、Cindy デスクトップ版の「設定 → 音声」を開いてください。",
       "saveFailed": "音声入力設定の保存に失敗しました：{{message}}",
       "sections": {
         "serviceSource": "サービスソース",
@@ -3765,6 +3766,7 @@
             }
           },
           "editAriaLabel": "辞書エントリを編集",
+          "noSearchResults": "一致する単語はありません。",
           "emptyAll": "辞書エントリはまだありません。",
           "emptyManual": "手動で追加した語はまだありません。",
           "emptyAutomatic": "自動追加された語はまだありません。",

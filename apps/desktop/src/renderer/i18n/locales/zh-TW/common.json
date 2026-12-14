@@ -3513,6 +3513,7 @@
     "voiceInput": {
       "title": "語音",
       "description": "設定全域語音對話、共用辨識能力（麥克風、語言、聲紋、詞典）與語音聽寫偏好。",
+      "browserHint": "網頁可檢視這台主機的語音偏好、詞典和辨識記錄。如要使用麥克風、進行語音對話或修改設定，請在 Cindy 桌面版開啟「設定 → 語音」。",
       "saveFailed": "語音輸入設定儲存失敗：{{message}}",
       "sections": {
         "serviceSource": "服務來源",
@@ -3765,6 +3766,7 @@
             }
           },
           "editAriaLabel": "編輯詞典條目",
+          "noSearchResults": "沒有符合的詞條。",
           "emptyAll": "還沒有詞典條目。",
           "emptyManual": "還沒有手動新增的詞。",
           "emptyAutomatic": "還沒有自動新增的詞。",

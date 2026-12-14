@@ -4,6 +4,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import { TAPDB_EVENT_URL_BY_REGION } from '../desktop/src/shared/endpoints.ts';
 import { applyProviderOrderIds, mergeVisibleProviderOrder, normalizeProviderOrder } from '../desktop/src/shared/providerOrder.ts';
+import { compactVoiceInputHistoryIfNeeded, normalizeVoiceInputDataSnapshot } from '../desktop/src/shared/voiceInputData.ts';
 import { connectBrowser } from './browser-pairing.mjs';
 import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
 
@@ -79,8 +80,14 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     analytics: boot.analytics ?? {},
     appShortcuts: boot.appShortcuts ?? { overrides: {}, platform: 'linux' },
     sidebar: boot.sidebar ?? { pinnedOrder: [], hiddenProjectKeys: [], hiddenMainViewGhostIds: [] },
-    voiceInput: boot.voiceInput ?? { settings: {}, history: [] },
+    voiceInput: normalizeVoiceInputDataSnapshot(boot.voiceInput, boot.platform),
   };
+  function voiceHistory(limit, refine = false) {
+    const { history } = settingsMirror.voiceInput;
+    const entries = refine ? compactVoiceInputHistoryIfNeeded(history) : history;
+    const page = typeof limit === 'number' ? entries.slice(0, Math.max(0, limit)) : entries;
+    return page.map(entry => ({ ...entry }));
+  }
   const ownerStamp = () => ({
     dataOwnerId: boot.auth?.ownerId ?? null,
     ownerGeneration: boot.auth?.ownerGeneration ?? 0,
@@ -89,6 +96,10 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     if (boot.auth?.ownerId !== state.dataOwnerId || boot.auth?.ownerGeneration !== state.ownerGeneration) {
       selfDevice = undefined;
       selfRead = undefined;
+      settingsMirror.voiceInput = normalizeVoiceInputDataSnapshot(null, boot.platform);
+      delete boot.voiceInput;
+      syncSnapshots.delete('voiceInput.getDataSnapshot\u0000[]');
+      emit('voiceInput.onDataChanged', settingsMirror.voiceInput);
       syncSnapshots.delete('maker.claimLegacyModelVisibilityOwner\u0000[]');
       syncSnapshots.delete('sidebarSettings.loadSnapshot\u0000[]');
     }
@@ -369,8 +380,13 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       disabledControlDeviceIds: Object.freeze([]), unresponsiveDeviceIds: Object.freeze([]),
     }),
     voiceNotReady: Object.freeze({
-      ok: false, serviceMode: Object.freeze({}), provider: 'openai-realtime-whisper',
+      ok: false, serviceMode: 'cindy', provider: 'openai-realtime-whisper',
       providerModel: '', auth: 'api-key', settingsTab: 'api-keys', error: 'not_available_on_host',
+    }),
+    voicePermissions: Object.freeze({
+      microphone: Object.freeze({ ok: false, status: 'unsupported', error: 'not_available_on_host' }),
+      inputMonitoring: Object.freeze({ ok: true, status: 'not-required' }),
+      accessibility: Object.freeze({ ok: true, status: 'not-required' }),
     }),
     rightSidebarTabs: Object.freeze({ tabs: Object.freeze([]), activeTabId: null }),
     localThemes: Object.freeze({ success: true, themes: Object.freeze([]), diagnostics: Object.freeze([]) }),
@@ -423,7 +439,10 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       upstream: Object.freeze({ release: null, checkedAt: null, error: false }),
       operation: null,
     }),
-    voiceModelSelection: Object.freeze({ serviceMode: null, asrProvider: null, refinerProvider: null, refinerModel: null }),
+    voiceModelSelection: Object.freeze({
+      selection: null, asrProfiles: Object.freeze([]), refinerProfiles: Object.freeze([]),
+      readiness: null, customAsrApiKeyConfigured: false,
+    }),
     appShortcuts: Object.freeze({ overrides: Object.freeze({}), platform: 'linux', globalFailures: Object.freeze([]) }),
   });
 
@@ -604,11 +623,18 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'maker.makerMemoryReset': () => unsupported('maker.makerMemoryReset'),
     'maker.memoryPreserveLegacyMakerDisabled': () => STATIC.memorySettings,
     'voiceInput.getReadinessCached': () => STATIC.voiceNotReady,
-    'voiceInput.getMicrophonePermissionCached': () => ({ granted: false, state: 'unsupported' }),
-    'voiceInput.getSystemPermissionsCached': () => ({ microphone: 'unsupported' }),
+    'voiceInput.getMicrophonePermissionCached': () => STATIC.voicePermissions.microphone,
+    'voiceInput.getSystemPermissionsCached': () => STATIC.voicePermissions,
+    'voiceInput.getSystemPermissions': () => STATIC.voicePermissions,
+    'voiceInput.speakerFilter.getStatus': () => ({
+      supported: false, enrolled: false, modelState: 'missing', downloadedBytes: 0, totalBytes: 0,
+    }),
+    'voiceInput.localAsr.getStatus': () => ({
+      supported: false, modelState: 'missing', downloadedBytes: 0, totalBytes: 0,
+    }),
     'voiceInput.getReadiness': () => STATIC.voiceNotReady,
-    'voiceInput.getHistory': () => STATIC.emptyList,
-    'voiceInput.getHistoryForRefinement': () => STATIC.emptyList,
+    'voiceInput.getHistory': ([limit]) => voiceHistory(limit),
+    'voiceInput.getHistoryForRefinement': () => voiceHistory(undefined, true),
     'voiceInput.getModelSelection': () => STATIC.voiceModelSelection,
     'voiceInput.onDataChanged': () => () => {},
     'accessibilitySupport.getSync': () => false,
@@ -1107,6 +1133,9 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'appearanceSettings.getSync': true,
     'appShortcuts.getState': true,
     'voiceInput.getReadinessCached': true,
+    'voiceInput.getMicrophonePermissionCached': true,
+    'voiceInput.getHistory': true,
+    'voiceInput.getHistoryForRefinement': true,
     'voiceInput.getSystemPermissionsCached': true,
   };
 
@@ -1296,6 +1325,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
 
   const VALUE_CHANNELS = Object.freeze({
     'hostConnection.client': 'browser',
+    'voiceInput.supportsGlobalShortcut': false,
     'localDb.migration.observeHost': undefined,
     'cindyMediaStorage.reportDraftUrls': () => undefined,
     'mainConfirmation.notifyReady': () => undefined,
@@ -1316,7 +1346,8 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       if (!handler) return unsupported(path);
       const sync = SYNC_CHANNEL.test(path) || SYNC_CHANNELS[path] === true
         || path === 'maker.claimLegacyModelVisibilityOwner';
-      const cacheKey = sync && path !== 'workerPrefsOwnerScopeKey' ? `${path}\u0000${JSON.stringify(args)}` : null;
+      const cacheKey = sync && path !== 'workerPrefsOwnerScopeKey' && path !== 'voiceInput.getHistory'
+        && path !== 'voiceInput.getHistoryForRefinement' ? `${path}\u0000${JSON.stringify(args)}` : null;
       if (cacheKey !== null && syncSnapshots.has(cacheKey)) return syncSnapshots.get(cacheKey);
       let value;
       try {

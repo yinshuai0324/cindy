@@ -423,6 +423,7 @@ function SettingsViewContent() {
     hostClientMode: window.electronAPI?.hostClientMode,
     linuxTrayCardAvailable: linuxTrayCard.available,
     voiceRefinementEnabled,
+    voiceReadOnly: window.electronAPI?.hostConnection?.client === 'browser',
     voiceGlobalShortcutSupported: window.electronAPI?.voiceInput?.supportsGlobalShortcut,
     speakerFilter: speakerFilterStatus ? {
       supported: speakerFilterStatus.supported, enrolled: speakerFilterStatus.enrolled,

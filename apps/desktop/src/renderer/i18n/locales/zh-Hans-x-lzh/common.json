@@ -3513,6 +3513,7 @@
     "voiceInput": {
       "title": "声语",
       "description": "设全局语音对谈、共参辨识（麦克风、语言、声纹、词典）及语音听写所好。",
+      "browserHint": "此页可览本机语音所设、词典及识音旧录。欲用麦克风、以声交谈或更易所设，请于 Cindy 桌面端启「设置 → 语音」。",
       "saveFailed": "语音输入之设未能存：{{message}}",
       "sections": {
         "serviceSource": "服务之源",
@@ -3765,6 +3766,7 @@
             }
           },
           "editAriaLabel": "修词典条目",
+          "noSearchResults": "未见相合之词。",
           "emptyAll": "词典尚空，候君落笔。",
           "emptyManual": "尚无手增之词。",
           "emptyAutomatic": "尚无自增之词。",

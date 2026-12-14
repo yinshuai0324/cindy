@@ -61,6 +61,53 @@ function observeScopeCall(derive, ownerId) {
   return result;
 }
 
+test('browser voice history returns synchronous copies, honors limits and clears the snapshot on account changes', async () => {
+  const boot = { platform: 'linux', auth: { ownerId: 'owner', ownerGeneration: 1 }, voiceInput: {
+    settings: { language: 'ja' },
+    history: [{ id: 'first', createdAt: 2, text: 'First' }, { id: 'last', createdAt: 1, text: 'Last' }],
+  } };
+  const b = browser(() => ({ authenticated: true, dataOwnerId: 'other', ownerGeneration: 2 }),
+    `window.__cindyBoot = ${JSON.stringify(boot)};\n${source}`);
+  const voice = b.api.voiceInput;
+  const history = voice.getHistory();
+  assert.ok(Array.isArray(history));
+  assert.equal(history.slice(0, 10).length, 2);
+  assert.equal(voice.getHistory(1).length, 1);
+  assert.equal(voice.getHistory(-1).length, 0);
+  assert.equal(voice.getHistory(0).length, 0);
+  history[0].text = 'edited';
+  assert.equal(voice.getHistory()[0].text, 'First');
+  assert.equal(voice.getHistoryForRefinement()[0].text, 'First');
+  assert.equal(voice.getDataSnapshot().settings.language, 'ja');
+  assert.equal(b.calls.length, 0);
+  let changed;
+  const unsubscribe = voice.onDataChanged(snapshot => { changed = snapshot; });
+  await b.api.authInitialize();
+  unsubscribe();
+  assert.equal(changed.history.length, 0);
+  assert.equal(voice.getDataSnapshot().history.length, 0);
+  assert.equal(voice.getHistory().length, 0);
+  assert.equal(voice.getHistoryForRefinement().length, 0);
+});
+
+test('browser voice settings handle absent or malformed snapshots without requesting native permissions', async () => {
+  for (const voiceInput of [undefined, { history: {}, settings: { dictionaryEntries: null } }]) {
+    const b = browser(undefined, `window.__cindyBoot = ${JSON.stringify({ voiceInput })};\n${source}`);
+    const voice = b.api.voiceInput;
+    assert.equal(voice.getHistory().slice(0, 10).length, 0);
+    assert.equal(voice.getHistoryForRefinement().length, 0);
+    assert.equal(voice.getDataSnapshot().settings.dictionaryEntries.length, 0);
+    assert.equal(voice.getDataSnapshot().settings.dictionaryCandidates.length, 0);
+    assert.equal(voice.supportsGlobalShortcut, false);
+    assert.equal(voice.getMicrophonePermissionCached().ok, false);
+    assert.equal(voice.getSystemPermissionsCached().microphone.status, 'unsupported');
+    assert.equal((await voice.getSystemPermissions()).microphone.ok, false);
+    assert.equal((await voice.speakerFilter.getStatus()).supported, false);
+    assert.equal((await voice.localAsr.getStatus()).supported, false);
+    assert.equal(b.calls.length, 0);
+  }
+});
+
 test('browser worker preference scope matches Desktop synchronously without SubtleCrypto or RPC', () => {
   const b = browser();
   const derive = b.api.workerPrefsOwnerScopeKey;

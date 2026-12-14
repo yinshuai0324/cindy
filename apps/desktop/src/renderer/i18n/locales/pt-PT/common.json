@@ -3599,6 +3599,7 @@
     "voiceInput": {
       "title": "Voz",
       "description": "Configure a conversa por voz global, reconhecimento partilhado (microfone, idioma, impressão vocal, dicionário) e ditado.",
+      "browserHint": "Consulte as preferências de voz, o dicionário e o histórico de transcrições deste anfitrião. Para usar o microfone, iniciar uma conversa por voz ou alterar as definições, abra Definições → Voz na aplicação Cindy para computador.",
       "saveFailed": "Não foi possível guardar as definições de entrada de voz: {{message}}",
       "sections": {
         "serviceSource": "Origem do serviço",
@@ -3851,6 +3852,7 @@
             }
           },
           "editAriaLabel": "Editar entrada do dicionário",
+          "noSearchResults": "Nenhuma entrada correspondente.",
           "emptyAll": "Ainda não existem entradas no dicionário.",
           "emptyManual": "Ainda não existem termos adicionados manualmente.",
           "emptyAutomatic": "Ainda não existem termos adicionados automaticamente.",

@@ -1,7 +1,7 @@
 import { TAB_LABEL_KEY } from '@/lib/tabLabels';
 import { SPEAKER_GATE_STRICTNESS_VALUES } from '@cindy/voice-input-core';
 import { VOICE_INPUT_EXTRA_LANGUAGES } from '../../../shared/voiceInputData';
-import { defineSettings, type SettingsSearchContext, type SettingsSearchModule } from './settingsSearchTypes';
+import { defineSettings, type SettingsSearchContext, type SettingsSearchEntry, type SettingsSearchModule } from './settingsSearchTypes';
 
 const isByokVisible = ({ mode, voiceInput }: SettingsSearchContext) =>
   Boolean(voiceInput && (mode === 'local' || voiceInput.serviceMode === 'byok'));
@@ -362,8 +362,21 @@ export const voiceInputSettings = defineSettings({
   },
 });
 
+const browserTargets = new Set<string>([
+  voiceInputSettings.voiceInput.id,
+  voiceInputSettings.conversationMode.id,
+  voiceInputSettings.languageLabel.id,
+  voiceInputSettings.refinementDictionaryLabel.id,
+  voiceInputSettings.historyLabel.id,
+]);
+
 export default {
   id: 'voice-input',
   order: 6,
-  entries: Object.values(voiceInputSettings),
+  entries: Object.values(voiceInputSettings).map((entry: SettingsSearchEntry) =>
+    browserTargets.has(entry.id) ? entry : {
+      ...entry,
+      isVisible: (context: SettingsSearchContext) => !context.voiceReadOnly && (entry.isVisible?.(context) ?? true),
+    },
+  ),
 } satisfies SettingsSearchModule;

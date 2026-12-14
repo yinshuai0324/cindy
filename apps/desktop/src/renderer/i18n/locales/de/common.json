@@ -3551,6 +3551,7 @@
     "voiceInput": {
       "title": "Sprache",
       "description": "Globale Sprachgespräche, gemeinsame Erkennung (Mikrofon, Sprache, Stimmabdruck, Wörterbuch) und Diktat einrichten.",
+      "browserHint": "Hier siehst du die Spracheinstellungen, das Wörterbuch und den Transkriptionsverlauf dieses Hosts. Für Mikrofon, Sprachgespräche und Änderungen öffne in der Cindy-Desktop-App Einstellungen → Spracheingabe.",
       "saveFailed": "Spracheingabe-Einstellungen konnten nicht gespeichert werden: {{message}}",
       "sections": {
         "serviceSource": "Dienstquelle",
@@ -3803,6 +3804,7 @@
             }
           },
           "editAriaLabel": "Wörterbucheintrag bearbeiten",
+          "noSearchResults": "Keine passenden Einträge.",
           "emptyAll": "Noch keine Wörterbucheinträge.",
           "emptyManual": "Noch keine manuell hinzugefügten Begriffe.",
           "emptyAutomatic": "Noch keine automatisch hinzugefügten Begriffe.",

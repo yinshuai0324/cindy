@@ -3551,6 +3551,7 @@
     "voiceInput": {
       "title": "Voice",
       "description": "Configure global voice conversation, shared recognition capabilities (microphone, language, voiceprint, dictionary), and dictation preferences.",
+      "browserHint": "View this host’s voice preferences, dictionary and transcription history here. To use the microphone, start a voice conversation or change settings, open Settings → Voice in the Cindy desktop app.",
       "saveFailed": "Could not save voice input settings: {{message}}",
       "sections": {
         "serviceSource": "Service source",
@@ -3803,6 +3804,7 @@
             }
           },
           "editAriaLabel": "Edit dictionary entry",
+          "noSearchResults": "No matching entries.",
           "emptyAll": "No dictionary entries yet.",
           "emptyManual": "No manually added terms yet.",
           "emptyAutomatic": "No automatically added terms yet.",

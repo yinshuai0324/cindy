@@ -3599,6 +3599,7 @@
     "voiceInput": {
       "title": "Voz",
       "description": "Configura la conversación por voz global, reconocimiento compartido (micrófono, idioma, huella vocal, diccionario) y dictado.",
+      "browserHint": "Consulta las preferencias de voz, el diccionario y el historial de transcripción de este equipo. Para usar el micrófono, iniciar una conversación de voz o cambiar los ajustes, abre Ajustes → Voz en la aplicación de escritorio de Cindy.",
       "saveFailed": "No se pudo guardar la configuración de entrada de voz: {{message}}",
       "sections": {
         "serviceSource": "Fuente de servicio",
@@ -3851,6 +3852,7 @@
             }
           },
           "editAriaLabel": "Editar entrada del diccionario",
+          "noSearchResults": "No hay entradas coincidentes.",
           "emptyAll": "Aún no hay entradas en el diccionario.",
           "emptyManual": "Aún no hay términos agregados manualmente.",
           "emptyAutomatic": "Aún no se han agregado términos automáticamente.",

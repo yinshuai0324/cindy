@@ -3548,6 +3548,7 @@
     "voiceInput": {
       "title": "Input suara",
       "description": "Atur bahasa pengenalan, mikrofon, pintasan, penyempurnaan suara, dan pembisuan saat input suara.",
+      "browserHint": "Lihat preferensi suara, kamus, dan riwayat transkripsi host ini. Untuk memakai mikrofon, memulai percakapan suara, atau mengubah pengaturan, buka Pengaturan → Suara di aplikasi desktop Cindy.",
       "saveFailed": "Pengaturan input suara gagal disimpan: {{message}}",
       "sections": {
         "serviceSource": "Sumber layanan",
@@ -3800,6 +3801,7 @@
             }
           },
           "editAriaLabel": "Ubah entri kamus",
+          "noSearchResults": "Tidak ada entri yang cocok.",
           "emptyAll": "Belum ada entri kamus.",
           "emptyManual": "Belum ada kata yang ditambahkan manual.",
           "emptyAutomatic": "Belum ada kata yang ditambahkan otomatis.",

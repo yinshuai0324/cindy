@@ -3513,6 +3513,7 @@
     "voiceInput": {
       "title": "语音",
       "description": "配置全局语音对话、共享识别能力（麦克风、语言、声纹、词典）与语音听写偏好。",
+      "browserHint": "网页可查看这台主机的语音偏好、词典和识别历史。要使用麦克风、进行语音对话或修改设置，请在 Cindy 桌面端打开「设置 → 语音」。",
       "saveFailed": "语音输入设置保存失败：{{message}}",
       "sections": {
         "serviceSource": "服务来源",
@@ -3765,6 +3766,7 @@
             }
           },
           "editAriaLabel": "编辑词典条目",
+          "noSearchResults": "没有匹配的词条。",
           "emptyAll": "还没有词典条目。",
           "emptyManual": "还没有手动添加的词。",
           "emptyAutomatic": "还没有自动添加的词。",

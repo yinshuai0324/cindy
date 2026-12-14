@@ -1,10 +1,11 @@
 import { usesMacProtectionOverride } from '../../../shared/macControlPermission';
+import { DEFAULT_VOICE_CALL_MODE } from '../../../shared/voiceConversation';
 import { DEFAULT_VOICE_INPUT_ASR_PROVIDER_CHAIN } from '../../../shared/voiceInputAsrProfiles';
 import { voiceInputSettings } from './VoiceInputSection.settings-search';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { SearchInput } from '@/components/ui/search-input';
 import { Button } from '@/components/ui/button';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { useSettingsSearchNavigation } from './SettingsSearchNavigation';
 import { DefaultOverrideControls } from './DefaultOverrideControls';
 import { VoiceConversationGlobalSettingsCard } from './VoiceConversationGlobalSettingsCard';
@@ -1031,9 +1032,9 @@ function VoiceInputCollapsibleTextarea({
   );
 }
 
-export function VoiceInputSection({ modelSelection }: VoiceInputSectionProps) {
+function DesktopVoicePreferences({ modelSelection }: VoiceInputSectionProps) {
   const { entry: searchEntry, activation } = useSettingsSearchNavigation();
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const supportsGlobalShortcutSetting =
     window.electronAPI.voiceInput?.supportsGlobalShortcut ?? (window.electronAPI.platform !== 'linux');
   const supportsSystemAudioMuteSetting =
@@ -1065,22 +1066,15 @@ export function VoiceInputSection({ modelSelection }: VoiceInputSectionProps) {
     deleteDictionaryEntry: deleteDictionarySettingEntry,
     setShortcut,
   } = useVoiceInputSettings();
-  const { stats, cost, reset: resetUsageStats } = useVoiceInputUsageStats();
-  const { entries: historyEntries, deleteEntry: deleteHistoryEntry } = useVoiceInputHistory();
   const [microphones, setMicrophones] = useState<MediaDeviceInfo[]>([]);
   const [recordingShortcut, setRecordingShortcut] = useState(false);
   const [recordingShortcutPreview, setRecordingShortcutPreview] = useState<VoiceInputShortcut | null>(null);
   const [fnRecordingBlocked, setFnRecordingBlocked] = useState(false);
-  const [historyExpanded, setHistoryExpanded] = useState(false);
-  const [historySearch, setHistorySearch] = useState('');
-  const [historyVisibleCount, setHistoryVisibleCount] = useState(HISTORY_PAGE_SIZE);
-  const [expandedHistoryDiffIds, setExpandedHistoryDiffIds] = useState<Record<string, boolean>>({});
   const [refinementRulesExpanded, setRefinementRulesExpanded] = useState(false);
   const [customDictionaryExpanded, setCustomDictionaryExpanded] = useState(false);
   useLayoutEffect(() => {
     if (searchEntry?.id === 'settings.voiceInput.refinement.instructions.label') setRefinementRulesExpanded(true);
     if (searchEntry?.id === 'settings.voiceInput.refinement.dictionary.label') setCustomDictionaryExpanded(true);
-    if (searchEntry?.id === 'settings.voiceInput.history.label') setHistoryExpanded(true);
   }, [searchEntry, activation]);
   const [dictionaryFilter, setDictionaryFilter] = useState<DictionaryFilter>('all');
   const [dictionarySearchExpanded, setDictionarySearchExpanded] = useState(false);
@@ -1197,18 +1191,6 @@ export function VoiceInputSection({ modelSelection }: VoiceInputSectionProps) {
     if (!editingDictionaryEntryId) return;
     editingDictionaryEntryInputRef.current?.focus();
   }, [editingDictionaryEntryId]);
-
-  const handleCopyHistoryEntry = useCallback(
-    async (text: string) => {
-      try {
-        await navigator.clipboard.writeText(text);
-        toast.success(t('settings.voiceInput.history.toast.copied'));
-      } catch {
-        toast.error(t('settings.voiceInput.history.toast.copyFailed'));
-      }
-    },
-    [t],
-  );
 
   const shortcutLabel = useMemo(() => {
     if (recordingShortcut) {
@@ -1702,24 +1684,6 @@ export function VoiceInputSection({ modelSelection }: VoiceInputSectionProps) {
       .sort((a, b) => b.evidenceCount - a.evidenceCount || b.updatedAt - a.updatedAt);
   }, [dictionaryFilter, dictionarySearch, settings.dictionaryCandidates]);
 
-  const filteredHistoryEntries = useMemo(() => {
-    const query = historySearch.trim().toLocaleLowerCase();
-    if (!query) return historyEntries;
-    return historyEntries.filter((entry) =>
-      entry.text.toLocaleLowerCase().includes(query)
-      || (entry.rawText?.toLocaleLowerCase().includes(query) ?? false),
-    );
-  }, [historyEntries, historySearch]);
-
-  const visibleHistoryEntries = useMemo(
-    () => filteredHistoryEntries.slice(0, historyVisibleCount),
-    [filteredHistoryEntries, historyVisibleCount],
-  );
-
-  const toggleHistoryDiff = useCallback((entryId: string) => {
-    setExpandedHistoryDiffIds((prev) => ({ ...prev, [entryId]: !prev[entryId] }));
-  }, []);
-
   const addDictionaryEntry = useCallback(() => {
     const text = normalizeVoiceInputDictionaryEntryText(newDictionaryEntryText);
     if (!text) return;
@@ -1877,10 +1841,8 @@ export function VoiceInputSection({ modelSelection }: VoiceInputSectionProps) {
     setDictionarySearchExpanded(!dictionarySearchExpanded);
   }, [dictionarySearchExpanded]);
 
-  const canResetUsageStats = stats.totalAudioMs > 0 || stats.sessionCount > 0;
-
   return (
-    <SettingsSection variant="page" title={t('settings.voiceInput.title')} description={t('settings.voiceInput.description')}>
+    <>
       <VoiceConversationGlobalSettingsCard />
 
       <VoiceInputCard title={t('settings.voiceInput.sections.shared')}>
@@ -2682,11 +2644,126 @@ export function VoiceInputSection({ modelSelection }: VoiceInputSectionProps) {
           }
         />
       </VoiceInputCard>
+    </>
+  );
+}
 
+function BrowserVoicePreferences() {
+  const { t } = useTranslation();
+  const settings = useSyncExternalStore(window.electronAPI.voiceInput.onDataChanged, getVoiceInputSettings);
+  const [query, setQuery] = useState('');
+  const language = voiceInputSettings.languageLabel.options.find(option => option.value === settings.language);
+  const mode = settings.voiceCallMode ?? DEFAULT_VOICE_CALL_MODE;
+  const entries = settings.dictionaryEntries.filter(entry => voiceInputDictionaryEntryMatches(entry, 'all', query));
+  return (
+    <>
+      <VoiceInputCard title={t('settings.voiceInput.sections.conversation')}>
+        <SettingsRow
+          id={voiceInputSettings.conversationMode.targetId}
+          title={t(voiceInputSettings.conversationMode.titleKey)}
+          value={t(`settings.voiceInput.conversation.mode.${mode}`)}
+        />
+        <SettingsRow
+          id={voiceInputSettings.languageLabel.targetId}
+          title={t(voiceInputSettings.languageLabel.titleKey)}
+          value={language ? t(language.labelKey) : settings.language}
+        />
+      </VoiceInputCard>
+      <VoiceInputCard
+        id={voiceInputSettings.refinementDictionaryLabel.targetId}
+        title={t('settings.voiceInput.sections.dictionary')}
+      >
+        <SettingsBlock>
+          {settings.dictionaryEntries.length > 0 && (
+            <SearchInput
+              data-setting-id={voiceInputSettings.refinementDictionaryLabel.id}
+              value={query}
+              onChange={setQuery}
+              aria-label={t('settings.voiceInput.refinement.dictionary.searchAriaLabel')}
+              placeholder={t('settings.voiceInput.refinement.dictionary.searchPlaceholder')}
+            />
+          )}
+          {entries.length ? (
+            <ul className="mt-3 max-h-64 space-y-2 overflow-y-auto text-13">
+              {entries.map(entry => (
+                <li key={entry.id} className="break-words">
+                  {entry.text}
+                  {entry.aliases.length > 0 && (
+                    <span className="ml-2 text-[var(--text-secondary)]">
+                      {entry.aliases.map(alias => alias.text).join(' · ')}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className={SETTINGS_HINT}>
+              {t(query ? 'settings.voiceInput.refinement.dictionary.noSearchResults' : 'settings.voiceInput.refinement.dictionary.emptyAll')}
+            </p>
+          )}
+        </SettingsBlock>
+      </VoiceInputCard>
+    </>
+  );
+}
+
+export function VoiceInputSection({ modelSelection }: VoiceInputSectionProps) {
+  const { entry: searchEntry, activation } = useSettingsSearchNavigation();
+  const { t, i18n } = useTranslation();
+  const browser = window.electronAPI.hostConnection?.client === 'browser';
+  const { stats, cost, reset: resetUsageStats } = useVoiceInputUsageStats();
+  const { entries: historyEntries, deleteEntry: deleteHistoryEntry } = useVoiceInputHistory();
+  const [historyExpanded, setHistoryExpanded] = useState(false);
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyVisibleCount, setHistoryVisibleCount] = useState(HISTORY_PAGE_SIZE);
+  const [expandedHistoryDiffIds, setExpandedHistoryDiffIds] = useState<Record<string, boolean>>({});
+  useLayoutEffect(() => {
+    if (searchEntry?.id === 'settings.voiceInput.history.label') setHistoryExpanded(true);
+  }, [searchEntry, activation]);
+
+  const handleCopyHistoryEntry = useCallback(
+    async (text: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        toast.success(t('settings.voiceInput.history.toast.copied'));
+      } catch {
+        toast.error(t('settings.voiceInput.history.toast.copyFailed'));
+      }
+    },
+    [t],
+  );
+
+  const filteredHistoryEntries = useMemo(() => {
+    const query = historySearch.trim().toLocaleLowerCase();
+    if (!query) return historyEntries;
+    return historyEntries.filter((entry) =>
+      entry.text.toLocaleLowerCase().includes(query)
+      || (entry.rawText?.toLocaleLowerCase().includes(query) ?? false),
+    );
+  }, [historyEntries, historySearch]);
+
+  const visibleHistoryEntries = useMemo(
+    () => filteredHistoryEntries.slice(0, historyVisibleCount),
+    [filteredHistoryEntries, historyVisibleCount],
+  );
+
+  const toggleHistoryDiff = useCallback((entryId: string) => {
+    setExpandedHistoryDiffIds((prev) => ({ ...prev, [entryId]: !prev[entryId] }));
+  }, []);
+
+  const canResetUsageStats = stats.totalAudioMs > 0 || stats.sessionCount > 0;
+
+  return (
+    <SettingsSection
+      variant="page"
+      title={t('settings.voiceInput.title')}
+      description={t(browser ? 'settings.voiceInput.browserHint' : 'settings.voiceInput.description')}
+    >
+      {browser ? <BrowserVoicePreferences /> : <DesktopVoicePreferences modelSelection={modelSelection} />}
       <VoiceInputCard
         id={voiceInputSettings.sectionsUsageData.targetId}
-        title={t(voiceInputSettings.sectionsUsageData.titleKey)}
-        action={
+        title={t(browser ? 'settings.voiceInput.sections.dictation' : voiceInputSettings.sectionsUsageData.titleKey)}
+        action={!browser && (
           <Button data-settings-search-action="Reset voice-input usage statistics"
             variant="secondary"
             tone="danger"
@@ -2699,9 +2776,9 @@ export function VoiceInputSection({ modelSelection }: VoiceInputSectionProps) {
           >
             {t('settings.voiceInput.usage.reset')}
           </Button>
-        }
+        )}
       >
-        <SettingsBlock>
+        {!browser && <SettingsBlock>
           <dl className="grid gap-3 sm:grid-cols-3">
             <div className="min-w-0">
               <dt className="text-12 leading-[1.3] text-[var(--text-secondary)]">
@@ -2740,7 +2817,7 @@ export function VoiceInputSection({ modelSelection }: VoiceInputSectionProps) {
               </dd>
             </div>
           </dl>
-        </SettingsBlock>
+        </SettingsBlock>}
 
         <SettingsBlock>
           <button data-setting-id={voiceInputSettings.historyLabel.id}
@@ -2846,21 +2923,23 @@ export function VoiceInputSection({ modelSelection }: VoiceInputSectionProps) {
                                     <Copy size={13} />
                                   </button>
                                 </Tip>
-                                <Tip text={t('settings.voiceInput.history.delete')} side="top">
-                                  <button data-settings-search-action="Delete this voice-input history entry"
-                                    type="button"
-                                    onClick={() => deleteHistoryEntry(entry.id)}
-                                    className={cn(
-                                      'inline-flex h-8 w-8 items-center justify-center rounded-full',
-                                      'border border-[var(--settings-btn-secondary-border)]',
-                                      'bg-[var(--settings-btn-secondary-bg)] text-[var(--settings-btn-secondary-text)]',
-                                      'transition-colors hover:bg-[var(--settings-btn-secondary-hover-bg)]',
-                                    )}
-                                    aria-label={t('settings.voiceInput.history.deleteAria')}
-                                  >
-                                    <Trash2 size={13} />
-                                  </button>
-                                </Tip>
+                                {!browser && (
+                                  <Tip text={t('settings.voiceInput.history.delete')} side="top">
+                                    <button data-settings-search-action="Delete this voice-input history entry"
+                                      type="button"
+                                      onClick={() => deleteHistoryEntry(entry.id)}
+                                      className={cn(
+                                        'inline-flex h-8 w-8 items-center justify-center rounded-full',
+                                        'border border-[var(--settings-btn-secondary-border)]',
+                                        'bg-[var(--settings-btn-secondary-bg)] text-[var(--settings-btn-secondary-text)]',
+                                        'transition-colors hover:bg-[var(--settings-btn-secondary-hover-bg)]',
+                                      )}
+                                      aria-label={t('settings.voiceInput.history.deleteAria')}
+                                    >
+                                      <Trash2 size={13} />
+                                    </button>
+                                  </Tip>
+                                )}
                               </div>
                             </div>
 

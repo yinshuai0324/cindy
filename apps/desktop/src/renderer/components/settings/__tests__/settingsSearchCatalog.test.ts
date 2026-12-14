@@ -196,6 +196,17 @@ describe('settings discoverability regressions', () => {
       }
     },
   );
+  it('only offers mounted voice settings in the read-only browser view', () => {
+    const documents = buildSettingsSearchDocuments(searchI18n.t, ['voice-input'], { ...searchContext, voiceReadOnly: true });
+    expect(documents.map(({ entry }) => entry.id).sort()).toEqual([
+      'voiceInput',
+      'settings.voiceInput.conversation.mode.label',
+      'settings.voiceInput.language.label',
+      'settings.voiceInput.refinement.dictionary.label',
+      'settings.voiceInput.history.label',
+    ].sort());
+  });
+
   it.each([false, true])('filters refinement children with refinementEnabled=%s', (voiceRefinementEnabled) => {
     const documents = buildSettingsSearchDocuments(searchI18n.t, TAB_IDS, { ...searchContext, voiceRefinementEnabled });
     for (const lng of ['zh-CN', 'en']) {
