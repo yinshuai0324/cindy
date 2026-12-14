@@ -132,6 +132,17 @@ test('the startup check passes when any bundled agent is ready', async () => {
   }
 });
 
+test('browser startup uses the migration fallback without advertising a native Host observer', async () => {
+  const b = browser();
+  const migration = b.api.localDb.migration;
+  assert.equal(migration.observeHost, undefined);
+  const unsubscribe = migration.onStartupProgress(() => {});
+  assert.equal(await migration.getStartupProgress(), null);
+  unsubscribe();
+  assert.equal(b.calls.length, 0);
+  assert.equal(b.window.__cindyRpcFailures?.length ?? 0, 0);
+});
+
 test('both auth API shapes use the same Host routes', async () => {
   const b = browser(() => ({ isAuthenticated: true }));
   await b.api.auth.getState();
