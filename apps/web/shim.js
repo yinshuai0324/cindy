@@ -3,6 +3,7 @@ import { startHostEventStream } from '@cindy/maker-shared/host-event-stream';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import { TAPDB_EVENT_URL_BY_REGION } from '../desktop/src/shared/endpoints.ts';
+import { connectBrowser } from './browser-pairing.mjs';
 import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
 
 (function installCindyHostShim() {
@@ -921,7 +922,13 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     if (eventConnection) return;
     eventConnection = startHostEventStream({
       confirmations: true,
-      open: (query, signal) => fetch(`/events${query}`, { credentials: 'same-origin', signal }),
+      open: async (query, signal) => {
+        const open = () => fetch(`/events${query}`, { credentials: 'same-origin', signal });
+        const response = await open();
+        if (response.status !== 401 || !boot.rememberBrowser) return response;
+        const restored = await connectBrowser({ remember: true, signal }).catch(() => false);
+        return restored ? open() : response;
+      },
       beforeEvents: async (signal) => {
         const auth = await requestHost('/api/auth/state', null, 'POST', signal);
         if (signal.aborted) return;

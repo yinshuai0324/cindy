@@ -712,6 +712,70 @@ test('task plugin settings require the pinned desktop client and obey the profil
   assert.deepEqual(calls, [['task', undefined], ['task', {}]]);
 });
 
+test('remembered browser proves possession after restart without extending a code or a session', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cindy-browser-trust-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let owner = 'fixture-user-a';
+  const start = () => withServer(t, {
+    browserTrustDir: dir, isOwnerReady: () => true,
+    readSessionOwnerStamp: () => ({ dataOwnerId: owner }),
+  });
+  const { subtle } = globalThis.crypto;
+  const keys = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+  const publicKey = Buffer.from(await subtle.exportKey('spki', keys.publicKey)).toString('base64');
+  const sign = async challenge => Buffer.from(await subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' }, keys.privateKey, Buffer.from(challenge),
+  )).toString('base64');
+  const local = { authorization: `Bearer ${TOKEN}` };
+  const post = (request, route, data, headers = {}) => request(route, {
+    method: 'POST', headers: { host: '127.0.0.1:3456', origin: 'http://127.0.0.1:3456', 'content-type': 'application/json', ...headers }, body: JSON.stringify(data),
+  });
+  const first = await start();
+  assert.equal((await post(first, '/web/challenge', { publicKey })).status, 401);
+  const { code } = (await post(first, '/web/pair', {}, local)).body;
+  const connected = await post(first, '/web/session', { code, publicKey });
+  assert.equal(connected.status, 200);
+  assert.equal(connected.body.remembered, true);
+  assert.equal((await post(first, '/web/session', { code, publicKey })).status, 401);
+  const cookie = connected.headers.get('set-cookie').split(';')[0];
+  const trustFile = path.join(dir, 'host-web-browsers.json');
+  const saved = fs.readFileSync(trustFile, 'utf8');
+  for (const value of [publicKey, owner, code, TOKEN, cookie.split('=')[1]]) assert.ok(!saved.includes(value));
+  if (process.platform !== 'win32') assert.equal(fs.statSync(trustFile).mode & 0o077, 0);
+
+  const next = await start();
+  const challenge = () => post(next, '/web/challenge', { publicKey });
+  const proof = (nonce, signature) => post(next, '/web/session', { publicKey, challenge: nonce, signature });
+  assert.equal((await post(next, '/api/sessions/list', {}, { cookie })).status, 401);
+  assert.equal((await post(next, '/web/challenge', { publicKey }, { origin: 'https://other.invalid' })).status, 403);
+  owner = 'fixture-user-b';
+  assert.equal((await challenge()).status, 401);
+  owner = 'fixture-user-a';
+  const bad = (await challenge()).body.challenge;
+  assert.equal((await proof(bad, await sign('wrong'))).status, 401);
+  assert.equal((await proof(bad, await sign(bad))).status, 401);
+  const nonce = (await challenge()).body.challenge;
+  const signature = await sign(nonce);
+  const resumed = await proof(nonce, signature);
+  assert.equal(resumed.status, 200);
+  const header = resumed.headers.get('set-cookie');
+  assert.match(header, /HttpOnly; SameSite=Strict; Path=\/; Max-Age=43200/);
+  const renewed = header.split(';')[0];
+  assert.notEqual(renewed, cookie);
+  assert.equal((await proof(nonce, signature)).status, 401);
+  assert.equal((await post(next, '/api/sessions/list', {}, { cookie: renewed })).status, 200);
+  assert.equal((await post(next, '/web/revoke', {}, { cookie: renewed })).status, 401);
+  const pending = (await challenge()).body.challenge;
+  assert.equal((await post(next, '/web/revoke', {}, local)).status, 200);
+  assert.equal((await proof(pending, await sign(pending))).status, 401);
+  assert.equal((await post(next, '/api/sessions/list', {}, { cookie: renewed })).status, 401);
+  assert.equal((await post(await start(), '/web/challenge', { publicKey })).status, 401);
+  const fresh = (await post(next, '/web/pair', {}, local)).body.code;
+  assert.equal((await post(next, '/web/session', { publicKey, code: fresh })).body.remembered, true);
+  assert.equal((await post(next, '/logout', {}, local)).status, 200);
+  assert.equal((await post(await start(), '/web/challenge', { publicKey })).status, 401);
+});
+
 test('expired pairing codes and browser sessions cannot authorize a client', () => {
   let now = 0;
   const auth = createWebAuth({ now: () => now });

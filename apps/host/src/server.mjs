@@ -18,7 +18,8 @@ import { createIpcError } from '../../desktop/src/shared/ipc-errors.ts';
 import { HOST_IM_STATUS_INVALIDATED, isNativeImBindingChannel } from '../../desktop/src/shared/imClientControl.ts';
 import { createLogger } from '../../desktop/src/main/logger.ts';
 import { parseTypedError, typedErrorStatus } from './typed-error.mjs';
-import { createWebAuth, isLoopbackRequest, CONNECT_PAGE, CONNECT_SCRIPT } from './web-auth.mjs';
+import { createBrowserTrust } from './browser-trust.mjs';
+import { createWebAuth, isLoopbackRequest, CONNECT_PAGE, buildConnectScript } from './web-auth.mjs';
 import { buildWebShim } from './web-client-build.mjs';
 import { HOST_MIGRATION_PROGRESS as migration, SKILLHUB_LOCAL_STATE_CHANGED, SKILLHUB_PUBLISH_PROGRESS } from '@cindy/maker-shared/host-channel-contract';
 import { HOST_GIT_WATCH_STREAM_HEADER, HOST_IPC_CALLER_DOCUMENT_HEADER, HOST_IPC_DOCUMENT_POLICY, HOST_IPC_MANIFEST_PATH, HOST_IPC_PATH_PREFIX, HOST_STARTUP_RESUME_CAPABILITY, hostIpcPath, isCompanionCloudChannel, isHostGhostMirrorPush } from '@cindy/maker-shared/host-ipc-registry';
@@ -69,7 +70,8 @@ function serveWebApp(request, response, deps, urlPath) {
   }
   let body = fs.readFileSync(file);
   if (relative === '/index.html') {
-    const boot = JSON.stringify(typeof deps.bootValues === 'function' ? deps.bootValues() : (deps.bootValues ?? {})).replace(/</g, '\\u003c');
+    const values = typeof deps.bootValues === 'function' ? deps.bootValues() : (deps.bootValues ?? {});
+    const boot = JSON.stringify(deps.browserTrustDir ? { ...values, rememberBrowser: true } : values).replace(/</g, '\\u003c');
     const html = body.toString('utf8')
       .replace(/<head([^>]*)>/, `<head$1><script>window.__cindyBoot=${boot};</script><script src="/shim.js"></script>`);
     body = Buffer.from(html, 'utf8');
@@ -86,7 +88,12 @@ function serveWebApp(request, response, deps, urlPath) {
 }
 
 export function createHostServer(input) {
-  const deps = { ...input, webAuth: input.webAuth ?? createWebAuth() };
+  const trust = input.browserTrustDir && input.token ? createBrowserTrust({
+    directory: input.browserTrustDir,
+    token: input.token,
+    owner: () => input.isOwnerReady?.() === true ? input.readSessionOwnerStamp?.()?.dataOwnerId : null,
+  }) : undefined;
+  const deps = { ...input, webAuth: input.webAuth ?? createWebAuth({ trust }) };
   const service = input.service ?? createHostService(deps);
   let shimBuild;
   let stopping = false;
@@ -422,27 +429,53 @@ export function createHostServer(input) {
         send(response, 202, { stopping: true });
         return;
       }
-      if ((ownerPaused || logoutFlight) && ['/web/pair', '/web/session'].includes(url.pathname)) {
+      if (request.method === 'POST' && url.pathname === '/web/revoke') {
+        if (!isAuthorized(request.headers.authorization, deps.token)) { send(response, 401, { error: 'unauthorized' }); return; }
+        deps.webAuth.clear();
+        send(response, 200, { revoked: true });
+        return;
+      }
+      if ((ownerPaused || logoutFlight) && ['/web/pair', '/web/session', '/web/challenge'].includes(url.pathname)) {
         send(response, 409, { error: 'owner_runtime_unavailable' }); return;
       }
       if (request.method === 'POST' && url.pathname === '/web/pair') {
         if (!isAuthorized(request.headers.authorization, deps.token)) { send(response, 401, { error: 'unauthorized' }); return; }
+        if (trust && deps.isStartupSettled?.() === false) {
+          await deps.getAuthState();
+          if (ownerPaused || logoutFlight || stopping || ownerDrainGeneration !== ingressOwnerDrain) {
+            send(response, 409, { error: 'owner_runtime_unavailable' }); return;
+          }
+        }
         send(response, 200, { code: deps.webAuth.pair() });
         return;
       }
-      if (request.method === 'POST' && url.pathname === '/web/session') {
-        const body = await readJson(request);
-        if (ownerPaused || logoutFlight) { send(response, 409, { error: 'owner_runtime_unavailable' }); return; }
-        const session = deps.webAuth.exchange(body.code);
-        if (!session) { send(response, 401, { error: 'pairing_expired' }); return; }
-        send(response, 200, { connected: true }, { 'set-cookie': `cindy_host_web=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200` });
+      if (request.method === 'POST' && ['/web/session', '/web/challenge'].includes(url.pathname)) {
+        const body = await readJson(request, 4096);
+        if (ownerPaused || logoutFlight || stopping || ownerDrainGeneration !== ingressOwnerDrain) {
+          send(response, 409, { error: 'owner_runtime_unavailable' }); return;
+        }
+        const origin = request.headers.origin;
+        const browser = trust && origin && /^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? '');
+        if (url.pathname === '/web/challenge') {
+          if (browser && deps.isStartupSettled?.() === false) { send(response, 409, { error: 'starting' }); return; }
+          const challenge = browser && deps.webAuth.challenge(origin, body.publicKey);
+          if (!challenge) { send(response, 401, { error: 'pairing_required' }); return; }
+          send(response, 200, { challenge });
+          return;
+        }
+        const result = !browser ? { session: deps.webAuth.exchange(body.code) }
+          : body.challenge ? { session: deps.webAuth.resume(origin, body) }
+            : deps.webAuth.exchangeBrowser(body.code, origin, body.publicKey);
+        if (!result?.session) { send(response, 401, { error: 'pairing_expired' }); return; }
+        send(response, 200, { connected: true, ...(result.remembered && { remembered: true }) },
+          { 'set-cookie': `cindy_host_web=${result.session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200` });
         return;
       }
       if ((request.method === 'GET' || request.method === 'HEAD') && (url.pathname === '/connect' || url.pathname === '/connect.js'
         || (url.pathname === '/' && !isWebAuthorized(request, deps)))) {
         const script = url.pathname === '/connect.js';
         response.writeHead(200, { 'content-type': script ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        response.end(request.method === 'HEAD' ? undefined : script ? CONNECT_SCRIPT : CONNECT_PAGE);
+        response.end(request.method === 'HEAD' ? undefined : script ? buildConnectScript(Boolean(trust)) : CONNECT_PAGE);
         return;
       }
 
