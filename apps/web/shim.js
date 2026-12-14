@@ -188,6 +188,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     billingCatalog: Object.freeze({ products: Object.freeze([]), plans: Object.freeze([]) }),
     billingBalance: Object.freeze({ available: '0' }),
     deviceLinkDevices: Object.freeze({ devices: Object.freeze([]) }),
+    deviceLinkPeerLinks: Object.freeze({ links: Object.freeze([]), relayRttMs: null }),
     remoteSshHosts: Object.freeze({ hosts: Object.freeze([]) }),
     usageHistory: Object.freeze({
       generatedAt: Date.now(),
@@ -437,6 +438,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'maker.schedule.listSidebarIndexRuns': () => STATIC.emptyList,
     'deviceLink.getState': () => STATIC.deviceLinkState,
     'deviceLink.listDevices': () => STATIC.deviceLinkDevices,
+    'deviceLink.getPeerLinks': () => STATIC.deviceLinkPeerLinks,
     'deviceLink.mirrorCache.getSessionList': () => STATIC.emptyList,
     'deviceLink.mirrorCache.putSessionList': () => undefined,
     'localDb.sessions.setPinnedCardSummaries': () => undefined,
