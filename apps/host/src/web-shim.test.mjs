@@ -150,6 +150,18 @@ test('browser startup reads the default splash synchronously without a desktop c
   assert.equal(b.window.__cindyRpcFailures?.length ?? 0, 0);
 });
 
+test('browser device management can poll an empty peer link snapshot without desktop IPC', async () => {
+  const b = browser();
+  for (let i = 0; i < 2; i++) {
+    const snapshot = await b.api.deviceLink.getPeerLinks();
+    assert.ok(Array.isArray(snapshot.links));
+    assert.equal(snapshot.links.length, 0);
+    assert.equal(snapshot.relayRttMs, null);
+  }
+  assert.equal(b.calls.length, 0);
+  assert.equal(b.window.__cindyRpcFailures?.length ?? 0, 0);
+});
+
 test('browser draft reports return synchronously and keep attachment URLs local', () => {
   const b = browser();
   assert.equal(b.api.cindyMediaStorage.reportDraftUrls(['cindy-media://blobs/draft.png']), undefined);
