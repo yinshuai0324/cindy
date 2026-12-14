@@ -950,6 +950,15 @@ test('browser settings read real host data and discard replies when the owner ch
   await assert.rejects(maker.memoryEntries.scopes(), /ACCOUNT_REAUTH_REQUIRED/);
 });
 
+test('browser settings use local language storage and skip optional desktop services', () => {
+  const b = browser();
+  assert.equal(b.api.restoreDisplayLanguage, undefined);
+  assert.equal(b.api.saveDisplayLanguage, undefined);
+  assert.equal(b.api.cloudSettings, undefined);
+  assert.equal(b.api.companionWallpapers, undefined);
+  assert.equal(b.calls.length, 0);
+});
+
 test('desktop-only settings never fabricate previews, SSH keys or writable sharing limits', async () => {
   const b = browser();
   assert.equal((await b.api.companionImport.sources()).length, 0);

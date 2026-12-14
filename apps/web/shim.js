@@ -1334,6 +1334,10 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   const VALUE_CHANNELS = Object.freeze({
     'hostConnection.client': 'browser',
     'voiceInput.supportsGlobalShortcut': false,
+    'restoreDisplayLanguage': undefined,
+    'saveDisplayLanguage': undefined,
+    'cloudSettings': undefined,
+    'companionWallpapers': undefined,
     'setupMigration': undefined,
     'localDb.migration.observeHost': undefined,
     'localDb.sessions.interruptedAwaitingAnswer': undefined,
