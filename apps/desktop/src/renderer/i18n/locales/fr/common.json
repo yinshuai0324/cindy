@@ -25180,6 +25180,8 @@
     "sidebar": "Solde et forfaits",
     "settings": {
       "title": "Consommation et facturation",
+      "browserHint": "Consultez les offres et votre solde ici. Pour souscrire ou gérer un abonnement, connectez-vous avec le même compte dans l’application de bureau Cindy et accédez à Paramètres → Fournisseurs de modèles.",
+      "openDesktop": "Ouvrir Cindy sur le bureau",
       "supportHint": "Vous rencontrez un problème ? Contactez {{email}} pour obtenir de l’aide.",
       "subscriptionCard": {
         "title": "Forfait actuel",

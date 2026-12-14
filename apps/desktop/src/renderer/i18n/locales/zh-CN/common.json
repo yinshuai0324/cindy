@@ -24757,6 +24757,8 @@
     "sidebar": "余额与订阅",
     "settings": {
       "title": "用量和计费",
+      "browserHint": "网页可查看套餐和余额。购买或管理套餐时，请在 Cindy 桌面端登录同一账号，进入「设置 → 模型供应商」。",
+      "openDesktop": "打开 Cindy 桌面端",
       "supportHint": "遇到问题？可通过 {{email}} 寻求帮助。",
       "subscriptionCard": {
         "title": "当前套餐",

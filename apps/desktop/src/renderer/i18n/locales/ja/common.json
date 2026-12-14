@@ -24754,6 +24754,8 @@
     "sidebar": "残高とプラン",
     "settings": {
       "title": "使用量と請求",
+      "browserHint": "ここではプランと残高を確認できます。プランを購入・管理するには、同じアカウントで Cindy デスクトップ版にログインし、「設定 → モデルプロバイダー」を開いてください。",
+      "openDesktop": "Cindy デスクトップ版を開く",
       "supportHint": "お困りの際は、{{email}} までお問い合わせください。",
       "subscriptionCard": {
         "title": "現在のプラン",

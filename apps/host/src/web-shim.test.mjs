@@ -235,6 +235,25 @@ test('the web switch fails closed on invalid inputs, a rejected write or a stale
   assert.equal(b.calls.length, 2);
 });
 
+test('browser billing uses the active owner, rejects stale replies and never substitutes arrays for unsupported pages', async () => {
+  const boot = { auth: { ownerId: 'owner', ownerGeneration: 2 } };
+  const b = browser((_url, body) => ({ view: body.view }), `window.__cindyBoot = ${JSON.stringify(boot)};\n${source}`);
+  const api = b.api.billing;
+  assert.equal((await api.getCatalog()).view, 'catalog');
+  assert.equal((await api.getCurrentSubscription()).view, 'subscription');
+  assert.equal((await api.getCreditUsage()).view, 'usage');
+  assert.equal((await api.getBalance()).view, 'balance');
+  assert.deepEqual(b.calls[0], { url: '/api/billing/view', credentials: 'same-origin',
+    body: { dataOwnerId: 'owner', ownerGeneration: 2, view: 'catalog' } });
+  await assert.rejects(api.listPaymentHistory({ limit: 10 }), /HOST_CHANNEL_UNSUPPORTED/);
+  await assert.rejects(api.listPurchasedGiftCards({ limit: 10 }), /HOST_CHANNEL_UNSUPPORTED/);
+  await assert.rejects(api.createSubscription({}), /HOST_CHANNEL_UNSUPPORTED/);
+  assert.equal(b.calls.length, 4);
+  const read = api.getCatalog();
+  b.window.__cindyBoot.auth.ownerGeneration++;
+  await assert.rejects(read, /OWNER_CHANGED/);
+});
+
 test('browser rename requires the listed self, preserves null resets and rejects failures and account changes', async () => {
   const boot = { webDeviceControl: true, auth: { ownerId: 'owner', ownerGeneration: 2 } };
   const device = { deviceId: 'self', isSelf: true, name: 'Default' };

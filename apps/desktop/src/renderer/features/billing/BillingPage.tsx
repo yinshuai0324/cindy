@@ -319,15 +319,127 @@ export function BillingPage() {
   );
 }
 
-export function BillingSettingsSection({
-  accountId,
-  accountName = null,
-  accountEmail = null,
-}: {
+function catalogOffers(catalog: BillingCatalog | null): CatalogOfferEntry[] {
+  if (!catalog) return [];
+  return catalog.products
+    .flatMap((product) =>
+      product.offers.map((offer) => ({
+        product,
+        offer,
+        purchaseOptions: Array.isArray(offer.purchaseOptions)
+          ? offer.purchaseOptions.filter((option) =>
+              isSupportedPurchaseOption(option, product.kind),
+            )
+          : [],
+      })),
+    )
+    .filter(isCatalogOfferVisible);
+}
+
+function BrowserBilling() {
+  const { t, i18n } = useTranslation();
+  const [revision, setRevision] = useState(0);
+  const [catalog, setCatalog] = useState<BillingCatalog | null>(null);
+  const [subscription, setSubscription] = useState<BillingSubscription | null | undefined>();
+  const [available, setAvailable] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    const readBalance = async () => {
+      try {
+        return (await billingApi.getCreditUsage()).available;
+      } catch {
+        return (await billingApi.getBalance()).available;
+      }
+    };
+    void Promise.allSettled([
+      billingApi.getCatalog(),
+      billingApi.getCurrentSubscription(),
+      readBalance(),
+    ]).then(([plans, current, balance]) => {
+      if (!active) return;
+      setCatalog(plans.status === 'fulfilled' ? plans.value : null);
+      setSubscription(current.status === 'fulfilled' ? current.value.subscription : undefined);
+      setAvailable(balance.status === 'fulfilled' ? balance.value : null);
+      setLoading(false);
+    });
+    return () => { active = false; };
+  }, [revision]);
+
+  const currentCode = subscription && BILLING_SUBSCRIPTION_PURCHASE_BLOCKING_STATUSES.includes(subscription.status)
+    ? subscription.effectivePlan?.offer.code ?? null
+    : null;
+  const products = groupSubscriptionProducts(
+    catalogOffers(catalog).filter(({ product }) => product.kind === 'SUBSCRIPTION'),
+    currentCode,
+  );
+
+  return (
+    <div className="space-y-6">
+      <SettingsPageHeader
+        title={t('billing.settings.title')}
+        action={
+          <Button variant="secondary" size="md" compact loading={loading} disabled={loading}
+            onClick={() => setRevision(value => value + 1)}>
+            <RefreshCcw size={13} />
+            {t('billing.actions.refreshCatalog')}
+          </Button>
+        }
+      />
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-default)] bg-[var(--surface-elevated)] p-4 text-13">
+        <p className="min-w-48 flex-1 text-[var(--text-secondary)]">{t('billing.settings.browserHint')}</p>
+        <a href="cindy://settings/providers" className="inline-flex items-center gap-1 font-medium underline underline-offset-4">
+          {t('billing.settings.openDesktop')} <ExternalLink size={13} aria-hidden />
+        </a>
+      </div>
+      {loading ? <CatalogSkeleton /> : (
+        <>
+          {subscription === undefined && <p role="status">{t('billing.settings.subscriptionCard.unavailable')}</p>}
+          {!catalog ? (
+            <StateCard icon={<RefreshCcw size={22} />} title={t('billing.catalog.errorTitle')} />
+          ) : products.length === 0 ? (
+            <StateCard icon={<PackageOpen size={22} />} title={t('billing.catalog.emptyTitle')} />
+          ) : (
+            <PlanComparison
+              plans={products.map(({ product, offers, defaultOffer }) => ({
+                product,
+                defaultOfferCode: defaultOffer.offer.code,
+                purchasableOffers: offers.filter(isCatalogOfferPurchasable).map(entry => entry.offer),
+                offers: offers.map(({ offer }) => ({ offer, current: offer.code === currentCode })),
+              }))}
+            />
+          )}
+          <BillingGroup title={t('billing.balance.title')}>
+            <p className="text-16 font-medium tabular-nums">
+              {available === null ? t('billing.balance.unavailable') : formatMoney(available, BILLING_CURRENCY, i18n.resolvedLanguage ?? i18n.language)}
+            </p>
+          </BillingGroup>
+        </>
+      )}
+    </div>
+  );
+}
+
+type BillingSettingsProps = {
   accountId: string | null;
   accountName?: string | null;
   accountEmail?: string | null;
-}) {
+};
+
+export function BillingSettingsSection(props: BillingSettingsProps) {
+  if (window.electronAPI.hostConnection?.client === 'browser') {
+    return <BrowserBilling key={props.accountId} />;
+  }
+  return <DesktopBilling {...props} />;
+}
+
+function DesktopBilling({
+  accountId,
+  accountName = null,
+  accountEmail = null,
+}: BillingSettingsProps) {
   const { t, i18n } = useTranslation();
   const { confirm } = useConfirmDialog();
   const billingLocale = i18n.resolvedLanguage ?? i18n.language;
@@ -467,6 +579,10 @@ export function BillingSettingsSection({
     try {
       const list = await billingApi.listPaymentHistory(ORDER_HISTORY_LIMIT, cursor);
       if (ordersRequestRef.current !== request) return;
+      if (!Array.isArray(list?.records)) {
+        setOrdersError(true);
+        return;
+      }
       setOrderHistory((current) => ({
         ...list,
         records: list.records.map((order) => {
@@ -649,22 +765,7 @@ export function BillingSettingsSection({
   );
   const planChange = usePlanChange(accountId, handlePlanChangeSettled);
 
-  const offers = useMemo<CatalogOfferEntry[]>(() => {
-    if (!catalog) return [];
-    return catalog.products
-      .flatMap((product) =>
-        product.offers.map((offer) => ({
-          product,
-          offer,
-          purchaseOptions: Array.isArray(offer.purchaseOptions)
-            ? offer.purchaseOptions.filter((option) =>
-                isSupportedPurchaseOption(option, product.kind),
-              )
-            : [],
-        })),
-      )
-      .filter(isCatalogOfferVisible);
-  }, [catalog]);
+  const offers = useMemo(() => catalogOffers(catalog), [catalog]);
 
   const subscriptionOffers = useMemo(
     () => offers.filter(({ product }) => product.kind === 'SUBSCRIPTION'),

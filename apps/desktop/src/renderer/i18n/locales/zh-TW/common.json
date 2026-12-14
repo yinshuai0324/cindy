@@ -24754,6 +24754,8 @@
     "sidebar": "餘額與訂閱",
     "settings": {
       "title": "用量和計費",
+      "browserHint": "網頁可查看方案和餘額。如要購買或管理方案，請在 Cindy 桌面版登入同一帳號，前往「設定 → 模型供應商」。",
+      "openDesktop": "開啟 Cindy 桌面版",
       "supportHint": "遇到問題？可透過 {{email}} 尋求協助。",
       "subscriptionCard": {
         "title": "目前方案",

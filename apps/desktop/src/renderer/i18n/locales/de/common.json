@@ -24897,6 +24897,8 @@
     "sidebar": "Guthaben und Tarife",
     "settings": {
       "title": "Nutzung und Abrechnung",
+      "browserHint": "Hier siehst du Tarife und Guthaben. Zum Kauf oder Verwalten eines Tarifs melde dich mit demselben Konto in der Cindy-Desktop-App an und gehe zu Einstellungen → Modellanbieter.",
+      "openDesktop": "Cindy-Desktop-App öffnen",
       "supportHint": "Gibt es ein Problem? Wende dich für Hilfe an {{email}}.",
       "subscriptionCard": {
         "title": "Aktueller Tarif",

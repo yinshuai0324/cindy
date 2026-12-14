@@ -25180,6 +25180,8 @@
     "sidebar": "Saldo e planos",
     "settings": {
       "title": "Utilização e faturação",
+      "browserHint": "Consulte os planos e o saldo aqui. Para comprar ou gerir um plano, inicie sessão com a mesma conta na aplicação Cindy para computador e abra Definições → Fornecedores de modelos.",
+      "openDesktop": "Abrir Cindy para computador",
       "supportHint": "Tem algum problema? Contacte {{email}} para obter ajuda.",
       "subscriptionCard": {
         "title": "Plano atual",

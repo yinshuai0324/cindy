@@ -194,6 +194,16 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   const rpc = (path, args) => requestHost(`/api${path}`, args);
   const hostChannels = createHostChannelHandlers(requestHost);
   const orderKey = ownerId => `cindy:web:provider-order:v1:${bytesToHex(sha256(ownerId))}`;
+  async function readBilling(view) {
+    const owner = ownerStamp();
+    if (!owner.dataOwnerId) throw new Error('ACCOUNT_REAUTH_REQUIRED');
+    const result = await rpc('/billing/view', { ...owner, view });
+    const current = ownerStamp();
+    if (owner.dataOwnerId !== current.dataOwnerId || owner.ownerGeneration !== current.ownerGeneration) {
+      throw new Error('OWNER_CHANGED');
+    }
+    return result;
+  }
   async function browserProviders() {
     const snapshot = await hostChannels['maker.listProviders']();
     const { dataOwnerId, ownerGeneration } = ownerStamp();
@@ -372,22 +382,6 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     localCliDetections: Object.freeze({ detections: Object.freeze([]) }),
     llamaCppStatus: Object.freeze({ installed: false, supported: false, running: false, models: Object.freeze([]) }),
     localModelStatus: Object.freeze({ runtime: 'ollama', kind: 'not-installed', appInstalled: false }),
-    creditUsage: Object.freeze({
-      available: '0',
-      plan: Object.freeze({ remaining: '0', used: null, total: null }),
-      purchased: Object.freeze({ remaining: '0', used: null, total: null }),
-      promotional: Object.freeze({ remaining: '0', used: null, total: null }),
-      promotionalGrants: Object.freeze([]),
-      promotionalGrantsComplete: true,
-      promotionalGrantConsistency: 'OBSERVED',
-      ledgerUpdatedAt: null,
-      scale: 9,
-      observedAt: '2026-11-06T00:00:00.000Z',
-    }),
-    billingOrders: Object.freeze({ orders: Object.freeze([]), nextCursor: null }),
-    billingSubscription: Object.freeze({ subscription: null }),
-    billingCatalog: Object.freeze({ products: Object.freeze([]), plans: Object.freeze([]) }),
-    billingBalance: Object.freeze({ available: '0' }),
     deviceLinkDevices: Object.freeze({ devices: Object.freeze([]) }),
     deviceLinkPeerLinks: Object.freeze({ links: Object.freeze([]), relayRttMs: null }),
     remoteSshHosts: Object.freeze({ hosts: Object.freeze([]) }),
@@ -872,11 +866,10 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'maker.plugins.setProjectEnabled': () => unsupported('maker.plugins.setProjectEnabled'),
     'maker.plugins.clearEnabled': () => unsupported('maker.plugins.clearEnabled'),
     'maker.plugins.clearProjectEnabled': () => unsupported('maker.plugins.clearProjectEnabled'),
-    'billing.getBalance': () => STATIC.billingBalance,
-    'billing.getCreditUsage': () => STATIC.creditUsage,
-    'billing.getCatalog': () => STATIC.billingCatalog,
-    'billing.listOrders': () => STATIC.billingOrders,
-    'billing.getCurrentSubscription': () => STATIC.billingSubscription,
+    'billing.getBalance': () => readBilling('balance'),
+    'billing.getCreditUsage': () => readBilling('usage'),
+    'billing.getCatalog': () => readBilling('catalog'),
+    'billing.getCurrentSubscription': () => readBilling('subscription'),
     'authListAccounts': () => accountSwitcherSnapshot(),
     'authSyncAccounts': () => accountSwitcherSnapshot(),
     'authSwitchAccount': () => unsupported('authSwitchAccount'),
@@ -1120,6 +1113,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   function unsupported(path) {
     (window.__cindyRpcFailures ??= []).push({ path, error: 'unsupported' });
     if (window.__cindyRpcFailures.length > 200) window.__cindyRpcFailures.shift();
+    if (path.startsWith('billing.')) return Promise.reject(unsupportedHostChannel(path));
     const method = path.split('.').at(-1);
     if (/^(list|get|load|read|fetch|find|search|scan|query|check|status|state|preview|connections|hosts|devices|models|items|tabs|providers|records)/i.test(method)) {
       if (/(list|all|items|rows|history|notes|channels|devices|tasks|runs|sessions|plugins|commands|skills|refs|scopes|candidates|prompts|updates|shares|connections|hosts|tabs|records)/i.test(path)) {

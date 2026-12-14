@@ -13,6 +13,7 @@ import { createHostPlatformRpc } from '@cindy/maker-shared/host-platform-rpc';
 
 import { createHostServer } from './server.mjs';
 import { createWebSelfDevice } from './server-api.ts';
+import { createWebBillingReads } from './ipc-bindings/billing.ts';
 import { HOST_IM_STATUS_INVALIDATED } from '../../desktop/src/shared/imClientControl.ts';
 import { pinMaintenanceControl, publishHostEndpoint, readHostProcessStatus } from './control.mjs';
 import Database from 'better-sqlite3';
@@ -821,6 +822,50 @@ test('the paired terminal preference is separately gated and never accepts termi
   assert.deepEqual(writes, [true, false]);
   webAuth.clear();
   assert.equal((await post(on)).status, 401);
+});
+
+test('web billing reads only projected views for the paired personal account and checks the owner again on reply', async t => {
+  const webAuth = createWebAuth();
+  const cookie = 'cindy_host_web=' + webAuth.exchange(webAuth.pair());
+  const headers = { host: '127.0.0.1:3456', origin: 'http://127.0.0.1:3456', 'content-type': 'application/json', cookie };
+  const owner = { dataOwnerId: 'owner', ownerGeneration: 2 };
+  let membership = 'personal';
+  let onRead = () => {};
+  const calls = [];
+  const webBilling = createWebBillingReads({
+    request: async (path, options) => {
+      calls.push([path, options.method ?? 'GET']);
+      onRead();
+      return { products: [], subscription: null, privateField: 'hidden' };
+    },
+    readOwnerStamp: () => owner, isOwnerBoundaryPending: () => false,
+    baseUrl: () => 'https://test.invalid', shareBaseUrl: () => undefined,
+    membershipKind: () => membership, token: () => TOKEN, now: Date.now,
+  });
+  const request = await withServer(t, { webAuth, webBilling, isOwnerReady: () => true, readSessionOwnerStamp: () => owner });
+  const post = (view, body = {}, override = {}) => request('/api/billing/view', {
+    method: 'POST', headers: { ...headers, ...override }, body: JSON.stringify({ ...owner, view, ...body }),
+  });
+  assert.equal((await post('catalog', {}, { cookie: '' })).status, 401);
+  assert.equal((await post('catalog', {}, { cookie: '', authorization: 'Bearer ' + TOKEN })).status, 403);
+  assert.equal((await post('catalog', {}, { origin: 'https://other.invalid' })).status, 403);
+  assert.equal((await post('catalog', { ownerGeneration: 1 })).status, 409);
+  assert.equal((await post('catalog', { dataOwnerId: 'other' })).status, 409);
+  assert.equal((await post('catalog', { baseUrl: 'https://other.invalid' })).status, 400);
+  for (const view of ['constructor', '__proto__', 'billing:create-subscription', 'listPaymentHistory', 'listPurchasedGiftCards']) {
+    assert.equal((await post(view)).status, 400);
+  }
+  membership = 'organization';
+  assert.equal((await post('catalog')).status, 502);
+  assert.deepEqual(calls, []);
+  membership = 'personal';
+  assert.deepEqual((await post('catalog')).body, { products: [] });
+  assert.deepEqual((await post('subscription')).body, { subscription: null });
+  assert.deepEqual(calls, [['/api/billing/catalog', 'GET'], ['/api/billing/subscription', 'GET']]);
+  onRead = () => { owner.ownerGeneration++; };
+  assert.equal((await post('catalog')).status, 409);
+  onRead = () => webAuth.clear();
+  assert.equal((await post('catalog')).status, 409);
 });
 
 test('paired web device naming exposes only self and changes the current account display name through Device Link', async t => {

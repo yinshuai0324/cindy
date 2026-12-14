@@ -24855,6 +24855,8 @@
     "sidebar": "Saldo & Paket",
     "settings": {
       "title": "Penggunaan dan tagihan",
+      "browserHint": "Lihat paket dan saldo di sini. Untuk membeli atau mengelola paket, masuk ke aplikasi desktop Cindy dengan akun yang sama dan buka Pengaturan → Penyedia model.",
+      "openDesktop": "Buka Cindy desktop",
       "supportHint": "Ada masalah? Hubungi {{email}} untuk bantuan.",
       "subscriptionCard": {
         "title": "Paket saat ini",

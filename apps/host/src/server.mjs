@@ -53,6 +53,38 @@ function sessionCookie(viaLan, value) {
   return `${name}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${value ? 43200 : 0}${viaLan ? '; Secure' : ''}`;
 }
 
+async function webBilling(request, response, deps, current) {
+  const { cookie, origin } = request.headers;
+  if (!deps.webBilling || !origin || !deps.webAuth.accepts(cookie)
+    || !/^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? '')) {
+    return send(response, 403, { error: 'PERMISSION_DENIED' });
+  }
+  const body = await readJson(request, 2048);
+  if (!body || Object.keys(body).sort().join(',') !== 'dataOwnerId,ownerGeneration,view'
+    || typeof body.view !== 'string' || !Object.hasOwn(deps.webBilling, body.view)) {
+    return send(response, 400, { error: 'INVALID_PARAMS' });
+  }
+  const valid = () => {
+    const owner = deps.readSessionOwnerStamp?.();
+    return current() && deps.webAuth.accepts(cookie) && deps.isOwnerReady?.() === true
+      && !!owner?.dataOwnerId && owner.dataOwnerId === body.dataOwnerId && owner.ownerGeneration === body.ownerGeneration;
+  };
+  if (!valid()) return send(response, 409, { error: 'PRECONDITION_FAILED' });
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  response.once('close', abort);
+  try {
+    const owner = { dataOwnerId: body.dataOwnerId, ownerGeneration: body.ownerGeneration };
+    const result = await deps.webBilling[body.view]({ owner, signal: controller.signal });
+    if (!valid()) return send(response, 409, { error: 'PRECONDITION_FAILED' });
+    send(response, 200, result);
+  } catch {
+    if (!response.destroyed) send(response, 502, { error: 'BILLING_UNAVAILABLE' });
+  } finally {
+    response.off('close', abort);
+  }
+}
+
 async function webDeviceControl(request, response, deps, current, identity) {
   const { origin, cookie } = request.headers;
   if (deps.webDeviceControl !== true || !origin || !deps.webAuth.accepts(cookie)
@@ -592,6 +624,11 @@ export function createHostServer(input) {
       if (request.method === 'POST' && url.pathname.startsWith('/api/')) {
         if (!isWebAuthorized(request, deps)) {
           send(response, 401, { error: 'unauthorized' }); return;
+        }
+        if (url.pathname === '/api/billing/view') {
+          await webBilling(request, response, deps, () => !request.aborted && !response.destroyed
+            && !ownerRequestUnavailable() && ingressOwnerDrain === ownerDrainGeneration);
+          return;
         }
         if (url.pathname === '/api/device-link/control' || url.pathname === '/api/device-link/self') {
           await webDeviceControl(request, response, deps, () => !request.aborted && !response.destroyed

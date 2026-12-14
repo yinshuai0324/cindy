@@ -147,6 +147,7 @@ import { createDefaultLayout } from '../../desktop/src/shared/layoutTree.ts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { hostRuntimeLayout, hostSavedTeamsToolsEnabled } from './runtime-layout.mjs';
 import { createHostServerApi, createWebSelfDevice, requestAccountDeviceDirectory, type DeviceDirectoryReadGuard } from './server-api.js';
+import { createWebBillingReads } from './ipc-bindings/billing.js';
 import { createHostEnterpriseQuotaReader, HOST_USAGE_CLAUDE_ACCOUNT_CHANGED } from './agent/enterprise-quota.js';
 import {
   CODEX_POOL_RESET_PREFIX,
@@ -4017,6 +4018,7 @@ const serverDeps = {
     }),
   browserTrustDir: process.env.CINDY_HOST_REMEMBER_BROWSER === '1' ? profileDir : undefined,
   webDeviceControl: process.env.CINDY_HOST_WEB_DEVICE_CONTROL === '1',
+  webBilling: createWebBillingReads(hostAssemblyContext.billing),
   webSelfDevice: () => {
     if (!deviceLink || !remoteIdentityReady || !account.authenticated || authClosed || !currentDeviceId) return null;
     const realm = account.realm === 'cn' ? 'cn' : 'global';

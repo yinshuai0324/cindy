@@ -24754,6 +24754,8 @@
     "sidebar": "余资与订阅",
     "settings": {
       "title": "耗用与计费",
+      "browserHint": "网页可览诸方案及余额。欲购置或更易方案，请以同一账号登录 Cindy 桌面端，至「设置 → 模型供应商」。",
+      "openDesktop": "启 Cindy 桌面端",
       "supportHint": "若有所困，可致函 {{email}} 求助。",
       "subscriptionCard": {
         "title": "今之套餐",

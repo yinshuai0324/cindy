@@ -24895,6 +24895,8 @@
     "sidebar": "Balance & Plans",
     "settings": {
       "title": "Usage and billing",
+      "browserHint": "View plans and your balance here. To buy or manage a plan, sign in to the Cindy desktop app with the same account and go to Settings → Model providers.",
+      "openDesktop": "Open Cindy desktop",
       "supportHint": "Having trouble? Contact {{email}} for help.",
       "subscriptionCard": {
         "title": "Current plan",
