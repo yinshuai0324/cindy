@@ -1,6 +1,7 @@
+import { connectBrowser } from '../../web/browser-pairing.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 
-export function createWebAuth({ now = Date.now } = {}) {
+export function createWebAuth({ now = Date.now, trust } = {}) {
   const codes = new Map();
   const sessions = new Map();
   const revocations = new Set();
@@ -11,23 +12,35 @@ export function createWebAuth({ now = Date.now } = {}) {
     for (const listener of sessionRevocations) listener(callerId(token));
   }
   function prune() {
-    for (const [key, expires] of codes) if (expires <= now()) codes.delete(key);
+    for (const [key, { expires }] of codes) if (expires <= now()) codes.delete(key);
     for (const [key, expires] of sessions) if (expires <= now()) revokeSession(key);
+  }
+  function issueSession() {
+    const session = randomBytes(32).toString('base64url');
+    sessions.set(session, now() + 12 * 60 * 60_000);
+    return session;
+  }
+  function exchangeBrowser(code, origin, publicKey) {
+    prune();
+    const grant = codes.get(code);
+    if (!grant || !codes.delete(code)) return null;
+    const remembered = trust?.remember(grant.owner, origin, publicKey) ?? false;
+    return { session: issueSession(), remembered };
   }
   return {
     pair() {
       prune();
       if (codes.size >= 32) throw new Error('too many pending browser connections');
       const code = randomBytes(32).toString('base64url');
-      codes.set(code, now() + 60_000);
+      codes.set(code, { expires: now() + 60_000, owner: trust?.owner() });
       return code;
     },
-    exchange(code) {
+    exchange(code) { return exchangeBrowser(code)?.session ?? null; },
+    exchangeBrowser,
+    challenge(origin, key) { return trust?.challenge(origin, key) ?? null; },
+    resume(origin, proof) {
       prune();
-      if (typeof code !== 'string' || !codes.delete(code)) return null;
-      const session = randomBytes(32).toString('base64url');
-      sessions.set(session, now() + 12 * 60 * 60_000);
-      return session;
+      return trust?.redeem(origin, proof) ? issueSession() : null;
     },
     accepts(cookie) {
       prune();
@@ -42,7 +55,14 @@ export function createWebAuth({ now = Date.now } = {}) {
     },
     onRevoke(listener) { revocations.add(listener); return () => revocations.delete(listener); },
     onSessionRevoke(listener) { sessionRevocations.add(listener); return () => sessionRevocations.delete(listener); },
-    clear() { codes.clear(); for (const token of sessions.keys()) revokeSession(token); for (const listener of revocations) listener(); },
+    clear() {
+      codes.clear();
+      try { trust?.clear(); }
+      finally {
+        for (const token of sessions.keys()) revokeSession(token);
+        for (const listener of revocations) listener();
+      }
+    },
   };
 }
 
@@ -56,21 +76,27 @@ export function isLoopbackRequest(request) {
 }
 
 export const CONNECT_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cindy Host</title><meta name="color-scheme" content="light dark"></head><body><main><h1>Cindy Host</h1><p id="status">Open this page using pnpm host:open on the Host computer.</p><script src="/connect.js"></script></main></body></html>`;
-export const CONNECT_SCRIPT = `(() => {
+export function buildConnectScript(remember) {
+  return `(() => {
+  const connect = ${connectBrowser.toString()};
   const status = document.getElementById('status');
   const zh = navigator.language.startsWith('zh');
   const code = new URLSearchParams(location.hash.slice(1)).get('pair');
-  history.replaceState(null, '', location.pathname);
-  if (!code) { if (zh) status.textContent = '请在运行 Host 的电脑上执行 pnpm host:open，打开已授权的浏览器入口。'; return; }
+  if (code) history.replaceState(null, '', location.pathname);
   status.textContent = zh ? '正在连接…' : 'Connecting…';
-  fetch('/web/session', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({code}), credentials:'same-origin'})
-    .then(response => {
-      if (!response.ok) throw new Error();
+  connect({ code, remember: ${Boolean(remember)} })
+    .then(connected => {
+      if (!connected) throw new Error();
       if (typeof BroadcastChannel !== 'undefined') {
         const notice = new BroadcastChannel('cindy-host-pairing');
         notice.postMessage('paired'); notice.close();
       }
-      location.replace('/');
+      if (location.pathname === '/') location.reload();
+      else location.replace('/');
     })
-    .catch(() => { status.textContent = zh ? '连接链接已失效或服务不可用。请重新执行 pnpm host:open。' : 'The connection link expired or the service is unavailable. Run pnpm host:open again.'; });
+    .catch(() => {
+      status.textContent = zh ? '请在运行 Host 的电脑上打开 Cindy Host 配对入口，或执行 pnpm host:open。'
+        : 'Open a fresh pairing link on the Host computer using pnpm host:open.';
+    });
 })();`;
+}

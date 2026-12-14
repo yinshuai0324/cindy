@@ -3993,6 +3993,7 @@ const serverDeps = {
   requestStop: () => stop(),
   subagentRuns: subagentReads,
   token: apiToken,
+  browserTrustDir: process.env.CINDY_HOST_REMEMBER_BROWSER === '1' ? profileDir : undefined,
   shimPath: layout.shimPath,
   shimPrebuilt: layout.packaged,
   bootValues: () => {
