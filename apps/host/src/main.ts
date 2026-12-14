@@ -387,6 +387,7 @@ import { createByokProjection } from './agent/byok-projection.js';
 import { isExternalOrganizationByokUser } from '../../desktop/src/main/model-access/organizationManaged.js';
 import { createCredentialStore } from './credentials/store.mjs';
 import { createHostServer } from './server.mjs';
+import { lanOptions } from './lan-web.mjs';
 import { createHostSshRuntime } from './ssh/runtime.js';
 import { createHostIpcLogger } from './ipc-bindings/remote-ssh.js';
 import { createPlatformClientBridge } from './platform/client-bridge.js';
@@ -3999,6 +4000,7 @@ const serverDeps = {
   requestStop: () => stop(),
   subagentRuns: subagentReads,
   token: apiToken,
+  lan: lanOptions(process.env),
   browserTrustDir: process.env.CINDY_HOST_REMEMBER_BROWSER === '1' ? profileDir : undefined,
   webDeviceControl: process.env.CINDY_HOST_WEB_DEVICE_CONTROL === '1',
   setWebRemoteTerminal: allowRemoteTerminal ? async (enabled: boolean) => {

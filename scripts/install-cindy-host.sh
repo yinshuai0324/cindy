@@ -20,8 +20,10 @@ Cindy Host 中国版 · Ubuntu 24.04 ARM64 / x86_64
   login       在终端发起微信登录，成功后重启并配对
   uninstall   卸载服务及程序版本，保留管理命令、配置、账号、密钥环和项目
 
-install 接受 --port 和 --local-port。pair 和 login 可用 --local-port 覆盖 SSH 本地端口。
-服务只监听 127.0.0.1，默认端口 3456。兼容 --pair、--login 和 --help。
+install 默认通过私有 IPv4 提供局域网 HTTPS 网页，首次访问请核对终端显示的证书指纹。
+install --lan-ip 192.168.1.10 --lan-port 3458 可指定本机地址及端口。install --local-only 关闭局域网。
+本机接口仍监听 127.0.0.1，--port 默认 3456。--local-port 指定 SSH 转发端口并打印本机链接。
+兼容 --pair、--login 和 --help。Linux 不需要浏览器。
 首次构建需要网络和 sudo。复用已有 codex 与 claude，不安装 AI CLI。
 可在 install 前设置 CINDY_HOST_CODEX_BIN 和 CINDY_HOST_CLAUDE_BIN 指定绝对路径。
 HELP
@@ -39,6 +41,9 @@ branch=feat/host-management
 mode=install
 port=
 local_port=
+selected_lan_port=
+selected_lan_ip=
+local_link=0
 json=0
 if [[ $# == 0 && ( ${0##*/} == cindy-host || $0 == "$manager" ) ]]; then usage; exit 0; fi
 case "${1:-}" in
@@ -46,15 +51,22 @@ case "${1:-}" in
   install|update|rollback|version|status|restart|pair|login|uninstall|--serve|--pair|--login)
     mode=${1#--}; shift ;;
   --version|-v) mode=version; shift ;;
-  ''|--port|--local-port) ;;
+  ''|--port|--local-port|--lan-ip|--lan-port|--local-only) ;;
   *) fail '未知命令，请查看 cindy-host help' ;;
 esac
 valid_port() { [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && (( $1 >= 1024 && $1 <= 65535 )); }
 while (($#)); do
   case "$mode:$1" in
+    install:--local-only) selected_lan_port=0 ;;
+    install:--lan-ip)
+      [[ ${2:-} =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || fail '请指定本机私有 IPv4 地址'
+      selected_lan_ip=$2; shift ;;
+    install:--lan-port)
+      valid_port "${2:-}" || fail 'HTTPS 端口应为 1024 到 65535 的整数'
+      selected_lan_port=$2; shift ;;
     install:--port|install:--local-port|pair:--local-port|login:--local-port)
       valid_port "${2:-}" || fail '端口应为 1024 到 65535 的整数'
-      if [[ $1 == --port ]]; then port=$2; else local_port=$2; fi
+      if [[ $1 == --port ]]; then port=$2; else local_port=$2; local_link=1; fi
       shift ;;
     status:--json) json=1 ;;
     *) fail '命令参数不正确，请查看 cindy-host help' ;;
@@ -91,8 +103,67 @@ load_config() {
   export PATH
 }
 
+configure_lan() {
+  unset CINDY_HOST_LAN_DIR CINDY_HOST_LAN_IP CINDY_HOST_LAN_PORT CINDY_HOST_LAN_FORWARDED
+  local requested=${lan_ip:-} forwarded=0 address tls
+  if [[ -s $base/lan-forward-ip ]]; then
+    requested=$(cat "$base/lan-forward-ip")
+    forwarded=1
+  fi
+  [[ ${lan_port:-3458} != 0 ]] || return 0
+  address=$(python3 - "$requested" "$forwarded" <<'PY'
+import ipaddress, json, subprocess, sys, time
+requested, forwarded = sys.argv[1:]
+private = [ipaddress.ip_network(net) for net in ("192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12")]
+def allowed(addr):
+    return any(ipaddress.IPv4Address(addr) in net for net in private)
+def routes(*args):
+    return json.loads(subprocess.check_output(["ip", "-j", "-4", *args]))
+if requested and not allowed(requested):
+    sys.exit("局域网地址必须是私有 IPv4 地址")
+if forwarded == "1":
+    print(requested)
+    sys.exit()
+for attempt in range(15):
+    default = sorted(routes("route", "show", "default"), key=lambda row: row.get("metric", 0))
+    primary = [r.get("dev") for r in default]
+    ips = [(nic["ifname"], a["local"]) for nic in routes("addr", "show", "up")
+           for a in nic["addr_info"] if a.get("scope") == "global" and allowed(a["local"])]
+    if requested:
+        if any(ip == requested for _, ip in ips):
+            print(requested)
+            break
+    else:
+        candidates = [ip for dev in primary for name, ip in ips if dev == name]
+        if candidates:
+            print(candidates[0])
+            break
+        if primary:
+            break
+    time.sleep(1)
+else:
+    if requested:
+        sys.exit("未找到指定的本机局域网地址")
+PY
+  )
+  [[ -n $address ]] || return 0
+  tls="$base/lan-tls/$address"
+  mkdir -p "$tls"
+  if [[ ! -s $tls/key.pem ]] || ! openssl x509 -in "$tls/cert.pem" -noout -checkend 86400 >/dev/null 2>&1; then
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -sha256 -days 365 \
+      -subj "/CN=$address" -addext "subjectAltName=IP:$address" -addext 'basicConstraints=critical,CA:FALSE' \
+      -addext 'extendedKeyUsage=serverAuth' -keyout "$tls/key.new" -out "$tls/cert.new"
+    mv -f "$tls/key.new" "$tls/key.pem"
+    mv -f "$tls/cert.new" "$tls/cert.pem"
+  fi
+  export CINDY_HOST_LAN_DIR="$tls" CINDY_HOST_LAN_IP="$address"
+  export CINDY_HOST_LAN_PORT="${lan_port:-3458}" CINDY_HOST_LAN_FORWARDED="$forwarded"
+}
+
+
 serve() {
   load_config
+  configure_lan
   [[ -d $run && -n ${DBUS_SESSION_BUS_ADDRESS:-} ]] || fail '请用 systemctl --user 启动服务'
   if [[ -f $base/system-profile ]]; then
     export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
@@ -125,7 +196,7 @@ unlock_private_keyring() {
 }
 
 host_request() {
-  python3 - "$profile" "$CINDY_HOST_PORT" "$1" "$base" "${probe_pid:-}" <<'PY'
+  python3 - "$profile" "$CINDY_HOST_PORT" "$1" "$base" "${probe_pid:-}" "${local_link:-0}" "${local_port:-${browser_port:-$CINDY_HOST_PORT}}" <<'PY'
 import http.client, json, pathlib, re, sys, time
 root = pathlib.Path(sys.argv[1])
 port, action = int(sys.argv[2]), sys.argv[3]
@@ -177,7 +248,11 @@ while True:
                 sys.exit("新版本试运行超时，原服务未改动。")
             sys.exit("等待 Cindy Host 就绪超时，请检查 systemctl --user status cindy-host-cn。")
         time.sleep(1)
+lan = state.get("lan")
 if action == "status":
+    if lan:
+        print("局域网地址 ", lan["origin"] + "/")
+        print("证书 SHA-256 ", lan["fingerprint"])
     print("服务运行中，已登录" if signed_in else "服务运行中，尚未登录")
     print("可用引擎", ", ".join(k for k, ok in state["harness"].items() if ok) or "无")
 elif action == "account":
@@ -189,23 +264,21 @@ elif action == "pair":
             raise ValueError()
     except (OSError, KeyError, ValueError, TypeError, RuntimeError, http.client.HTTPException):
         sys.exit("生成链接失败，请稍后用 cindy-host pair 重试。")
-    print(code)
+    if lan and sys.argv[6] == "0":
+        origin = lan["origin"]
+        print("局域网 HTTPS 使用自签名证书，首次访问请核对 SHA-256 指纹。", file=sys.stderr)
+        print(lan["fingerprint"], file=sys.stderr)
+    else:
+        origin = f"http://localhost:{sys.argv[7]}"
+        if not lan and sys.argv[6] == "0":
+            print("没有启用局域网入口，以下链接仅适用于本机或 SSH 端口转发。", file=sys.stderr)
+    print("链接仅可使用一次，60 秒后过期。重新生成请运行 cindy-host pair。", file=sys.stderr)
+    print(f"{origin}/connect#pair={code}")
 PY
 }
 
-print_pair() {
-  local link_port=${local_port:-${browser_port:-$CINDY_HOST_PORT}} code
-  if [[ ! -f $base/system-profile ]]; then
-    printf '远程服务器请先在本机另开终端建立 SSH 隧道，按实际情况替换服务器地址。\n' >&2
-    printf 'ssh -NT -L 127.0.0.1:%s:127.0.0.1:%s %s@服务器地址\n' "$link_port" "$CINDY_HOST_PORT" "$(id -un)" >&2
-  fi
-  printf '链接只可使用一次，60 秒后过期，请勿转发。重新获取请运行\n  cindy-host pair --local-port %s\n' "$link_port" >&2
-  code=$(host_request pair)
-  printf 'http://localhost:%s/connect#pair=%s\n' "$link_port" "$code"
-}
-
 install_dependencies() {
-  local packages=(ca-certificates curl xz-utils git build-essential python3 unzip ripgrep dbus-user-session dbus-daemon gnome-keyring libsecret-tools openssl
+  local packages=(iproute2 ca-certificates curl xz-utils git build-essential python3 unzip ripgrep dbus-user-session dbus-daemon gnome-keyring libsecret-tools openssl
     libnss3 libasound2t64 libgbm1 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcups2t64 libxkbcommon0 libxcomposite1
     libxdamage1 libxfixes3 libxrandr2 libpango-1.0-0 libcairo2 libxshmfence1 fonts-noto-cjk)
   if ! dpkg-query -W -f='${db:Status-Status}\n' "${packages[@]}" 2>/dev/null | awk '$0 != "installed" {bad=1} END{exit bad}'; then
@@ -283,6 +356,7 @@ write_settings() {
     [[ $dir == /* && -d $dir && :$clean: != *":$dir:"* ]] || continue
     clean="${clean:+$clean:}$dir"
   done
+  printf 'lan_port=%s\nlan_ip=%q\n' "$selected_lan_port" "$selected_lan_ip"
   printf 'browser_port=%s\n' "${local_port:-$port}"
   printf 'export CINDY_HOST_PORT=%s\nexport PATH=%q\n' "$port" "$clean"
   select_cli codex CINDY_HOST_CODEX_BIN
@@ -514,7 +588,7 @@ install_service() {
   mkdir -p "$HOME/.local/bin" "$base/releases" "$profile" "$base/vault" "$HOME/projects" "$(dirname "$unit_file")"
   local install_path=$PATH
   local prior_port='' prior_browser='' previous_cli
-  local name
+  local name saved_lan_port='' saved_lan_ip=''
   if [[ -f $base/settings ]]; then
     for name in CINDY_HOST_CLAUDE_BIN CINDY_HOST_CODEX_BIN; do
       if [[ -z ${!name:-} ]]; then
@@ -522,9 +596,15 @@ install_service() {
         if [[ -x $previous_cli ]]; then printf -v "$name" '%s' "$previous_cli"; fi
       fi
     done
+    saved_lan_port=$(source "$base/settings"; printf '%s' "${lan_port:-}")
+    saved_lan_ip=$(source "$base/settings"; printf '%s' "${lan_ip:-}")
     prior_port=$(sed -n 's/^export CINDY_HOST_PORT=//p' "$base/settings")
     prior_browser=$(sed -n 's/^browser_port=//p' "$base/settings")
   fi
+  if [[ -n $selected_lan_ip ]]; then selected_lan_port=${selected_lan_port:-3458}; fi
+  if ((local_link)); then selected_lan_port=${selected_lan_port:-0}; fi
+  selected_lan_port=${selected_lan_port:-${saved_lan_port:-3458}}
+  selected_lan_ip=${selected_lan_ip:-$saved_lan_ip}
   port=${port:-${prior_port:-3456}}
   if [[ $port == "$prior_port" ]]; then local_port=${local_port:-$prior_browser}; fi
   valid_port "$port" && valid_port "${local_port:-$port}" || fail '端口配置不正确'
@@ -545,14 +625,18 @@ with socket.socket() as s:
         sys.exit("此端口已占用，请用 --port 指定其他端口。")
 PY
   fi
-  if [[ -n $old ]]; then target=$old; else latest; fi
+  if [[ -n $old ]] && { [[ $selected_lan_port == 0 ]] || grep -aq CINDY_HOST_LAN_DIR "$old/bin/host.mjs"; }; then
+    target=$old
+  else
+    latest
+  fi
   prepare_release
   if [[ ! -f $base/system-profile && ! -s $base/unlock ]]; then
     [[ ! -e $base/initialized && ! -e $profile/host-api-token && ! -e $base/vault/keyrings/login.keyring ]] || fail '缺少原密钥环解锁文件，已保留原数据'
     openssl rand -hex 32 | tr -d '\n' > "$stage/unlock"
     mv -T "$stage/unlock" "$base/unlock"
   fi
-  if [[ -z $old && -f $target/.manager ]]; then
+  if [[ $old != "$target" && -f $target/.manager ]]; then
     install -m 700 "$target/.manager" "$stage/manage"
   else
     install -m 700 "$0" "$stage/manage"
@@ -604,7 +688,7 @@ case "$mode" in
     versions
     systemctl --user is-active --quiet "$unit" || fail '服务未运行'
     host_request status
-    printf '浏览器地址  http://localhost:%s/\n' "${browser_port:-$CINDY_HOST_PORT}"
+    printf '本机地址  http://localhost:%s/\n' "${browser_port:-$CINDY_HOST_PORT}"
     exit 0 ;;
 esac
 
@@ -618,12 +702,12 @@ case "$mode" in
   pair|login)
     systemctl --user is-active --quiet "$unit" || fail '服务未运行，请执行 cindy-host restart'
     if [[ $mode == login ]]; then
-      host_request health
+      if [[ $(host_request account) == ready ]]; then host_request pair; exit 0; fi
       DBUS_SESSION_BUS_ADDRESS=$(cat "$run/bus") "$base/current/cindy-host" login --region=cn --method=wechat --no-open >&2
       systemctl --user restart "$unit"
       host_request ready
     fi
-    print_pair; exit 0 ;;
+    host_request pair; exit 0 ;;
   restart)
     systemctl --user restart "$unit"
     host_request health
@@ -640,7 +724,7 @@ case "$mode" in
     install_service >&2
     rm -rf -- "$stage"
     stage=
-    print_pair ;;
+    host_request pair ;;
   update)
     latest
     if [[ $old == "$target" ]]; then

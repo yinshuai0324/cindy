@@ -6,6 +6,7 @@ import { createHostService } from './service.mjs';
 import { isOwnerScopedHostEvent } from './events.mjs';
 
 import { createServer } from 'node:http';
+import { startLanWeb } from './lan-web.mjs';
 import { WebSocketServer } from 'ws';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,6 +45,11 @@ function send(response, status, body, extraHeaders = {}) {
 function isWebAuthorized(request, deps) {
   if (isAuthorized(request.headers.authorization, deps.token)) return true;
   return deps.webAuth.accepts(request.headers.cookie);
+}
+
+function sessionCookie(viaLan, value) {
+  const name = viaLan ? '__Host-cindy_host_web' : 'cindy_host_web';
+  return `${name}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${value ? 43200 : 0}${viaLan ? '; Secure' : ''}`;
 }
 
 async function webDeviceControl(request, response, deps, current) {
@@ -176,13 +182,14 @@ export function createHostServer(input) {
       .finally(() => { releaseStop(); logoutFlight = undefined; });
     return logoutFlight;
   };
-  const server = createServer(async (request, response) => {
+  let lan;
+  const handle = async (request, response, viaLan = false) => {
     activeRequests++;
     const ingressOwnerDrain = ownerDrainGeneration;
     let finishOwnerRequest;
     try {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-      const isTrustedNativeClient = () => isLoopbackRequest(request) && !request.headers.origin
+      const isTrustedNativeClient = () => !viaLan && isLoopbackRequest(request) && !request.headers.origin
         && isAuthorized(request.headers.authorization, deps.token)
         && Boolean(deps.instanceId && request.headers['x-cindy-host-instance'] === deps.instanceId);
       const nativeDocument = () => isTrustedNativeClient() && request.headers.origin === undefined
@@ -205,7 +212,7 @@ export function createHostServer(input) {
       response.setHeader('referrer-policy', 'no-referrer');
       response.setHeader('x-content-type-options', 'nosniff');
       response.setHeader('x-frame-options', 'DENY');
-      if (!isLoopbackRequest(request)) { send(response, 403, { error: 'origin_not_allowed' }); return; }
+      if (!viaLan && !isLoopbackRequest(request)) { send(response, 403, { error: 'origin_not_allowed' }); return; }
       const expectedInstance = request.headers['x-cindy-host-instance'];
       if (expectedInstance !== undefined) {
         if (!isAuthorized(request.headers.authorization, deps.token)) { send(response, 401, { error: 'unauthorized' }); return; }
@@ -512,7 +519,7 @@ export function createHostServer(input) {
             : deps.webAuth.exchangeBrowser(body.code, origin, body.publicKey);
         if (!result?.session) { send(response, 401, { error: 'pairing_expired' }); return; }
         send(response, 200, { connected: true, ...(result.remembered && { remembered: true }) },
-          { 'set-cookie': `cindy_host_web=${result.session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200` });
+          { 'set-cookie': sessionCookie(viaLan, result.session) });
         return;
       }
       if ((request.method === 'GET' || request.method === 'HEAD') && (url.pathname === '/connect' || url.pathname === '/connect.js'
@@ -564,7 +571,7 @@ export function createHostServer(input) {
           : skillEdit ? 6 * (1024 * 1024 + 32768) + 4096 : undefined);
         if (url.pathname === '/api/auth/logout') {
           const result = await logout();
-          send(response, 200, result, { 'set-cookie': 'cindy_host_web=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
+          send(response, 200, result, { 'set-cookie': sessionCookie(viaLan, '') });
           return;
         }
         const caller = deps.webAuth.caller?.(request.headers.cookie)
@@ -847,6 +854,7 @@ export function createHostServer(input) {
         const legacyPluginApprovals = localClient ? deps.legacyPluginApprovals?.() : undefined;
         const pluginChromium = localClient ? deps.pluginChromium?.() : undefined;
         send(response, 200, { ...health,
+          ...(localClient && lan?.address() && { lan: lan.address() }),
           ...(legacyPluginApprovals === undefined ? {} : { legacyPluginApprovals }),
           ...(pluginChromium === undefined ? {} : { pluginChromium }),
         });
@@ -911,7 +919,14 @@ export function createHostServer(input) {
       activeRequests--;
       if (!activeRequests) finishRequestDrain?.();
     }
-  });
+  };
+  const server = createServer(handle);
+  if (input.lan) {
+    server.once('listening', () => {
+      lan = startLanWeb(input.lan, deps.webAuth, handle, error => server.emit('error', error));
+    });
+    server.once('close', () => lan?.close());
+  }
   const platformSockets = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024, perMessageDeflate: false });
   server.on('upgrade', (request, socket, head) => {
     if (request.headers[migration.header] !== undefined || request.url !== '/control/platform/socket' || stopping || ownerPaused || logoutFlight
@@ -947,6 +962,8 @@ export function createHostServer(input) {
     try {
       if (nativeHandoff) await nativeHandoff;
     } finally {
+      lan?.close();
+      lan = undefined;
       server.close();
       await Promise.all([cancelPendingAuth(), waitForRequests()]);
     }
