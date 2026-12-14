@@ -3326,6 +3326,7 @@
         "databaseSectionTitle": "数据库",
         "overviewTitle": "此机储存",
         "overviewDescription": "数据库与媒体缓存皆存于此机，Cindy 不自删历史记录。",
+        "browserHint": "此为主机所用空间及目录。网页仅供查阅，不可清理文件或改易目录。",
         "locationsSectionTitle": "存储之所",
         "locationsSectionHint": "更改唯及嗣后新建之物",
         "databaseThresholdStatus": "库容已及警阈之 {{percent}}%（阈 {{threshold}} G）",

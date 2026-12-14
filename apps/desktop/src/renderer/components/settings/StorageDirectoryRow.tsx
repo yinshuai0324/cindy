@@ -130,6 +130,8 @@ export function StorageDirectoryRow({
     if (pathDisplay.mode === 'unset') {
       return <span className="text-12 text-[var(--text-tertiary)]">{pathDisplay.label}</span>;
     }
+    const path = pathDisplay.mode === 'breadcrumb' ? pathDisplay.directory : pathDisplay.path;
+    if (typeof path !== 'string' || !path.trim()) return t('settings.about.storage.unknown');
     if (pathDisplay.mode === 'plain') {
       return (
         <span className="flex min-w-0 items-center gap-1.5 font-mono text-12" title={pathDisplay.path}>
@@ -227,7 +229,7 @@ export function StorageDirectoryRow({
         )
       }
       hint={renderHint()}
-      trailing={
+      trailing={window.electronAPI.hostConnection?.client !== 'browser' && (
         <div className="flex shrink-0 items-center gap-1.5">
           {canReset && (
             <Tip text={resetLabel}>
@@ -277,7 +279,7 @@ export function StorageDirectoryRow({
             {chooseLabel}
           </Button>
         </div>
-      }
+      )}
     />
   );
 }

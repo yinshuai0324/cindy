@@ -196,6 +196,18 @@ describe('settings discoverability regressions', () => {
       }
     },
   );
+  it('keeps storage usage and locations searchable without desktop maintenance actions in browsers', () => {
+    const documents = buildSettingsSearchDocuments(searchI18n.t, ['storage'], { ...searchContext, storageReadOnly: true });
+    const ids = documents.map(({ entry }) => entry.id);
+    expect(ids).toContain('settings.about.storage.databaseSectionTitle');
+    expect(ids).toContain('storage.dialogueDirectory');
+    expect(ids).toContain('storage.taskExportDirectory');
+    expect(ids).not.toContain('settings.about.storage.cleanupLabel');
+    expect(ids).not.toContain('settings.about.storage.dbSlimmingLabel');
+    expect(ids).not.toContain('settings.worktreeRecycle.title');
+    expect(ids).not.toContain('task-management');
+  });
+
   it('only offers mounted voice settings in the read-only browser view', () => {
     const documents = buildSettingsSearchDocuments(searchI18n.t, ['voice-input'], { ...searchContext, voiceReadOnly: true });
     expect(documents.map(({ entry }) => entry.id).sort()).toEqual([

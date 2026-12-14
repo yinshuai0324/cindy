@@ -3364,6 +3364,7 @@
         "databaseSectionTitle": "Datenbank",
         "overviewTitle": "Übersicht über lokalen Speicher",
         "overviewDescription": "Deine Datenbank und dein Mediencache bleiben auf diesem Computer. Cindy löscht deinen Verlauf nicht automatisch.",
+        "browserHint": "Hier sehen Sie Speicherbelegung und Ordner des Hosts. Im Browser können Sie keine Dateien löschen oder Ordner ändern.",
         "locationsSectionTitle": "Speicherorte",
         "locationsSectionHint": "Änderungen gelten nur für neu erstellte Inhalte",
         "databaseThresholdStatus": "Datenbank bei {{percent}} % des Erinnerungsschwellenwerts ({{threshold}} G)",

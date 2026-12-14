@@ -3412,6 +3412,7 @@
         "databaseSectionTitle": "Base de données",
         "overviewTitle": "Aperçu du stockage local",
         "overviewDescription": "Votre base de données et votre cache multimédia restent sur cet ordinateur. Cindy ne supprime pas votre historique automatiquement.",
+        "browserHint": "Consultez l’espace utilisé et les dossiers de l’hôte. Vous ne pouvez pas supprimer de fichiers ni modifier les dossiers depuis le navigateur.",
         "locationsSectionTitle": "Emplacements de stockage",
         "locationsSectionHint": "Les modifications ne s’appliquent qu’aux nouveaux éléments",
         "databaseThresholdStatus": "Base de données à {{percent}} % du seuil de rappel ({{threshold}} G)",

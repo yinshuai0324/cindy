@@ -208,10 +208,12 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   const feishuRegistration = createFeishuRegistration({ rpc, ownerStamp, emit });
   const hostChannels = createHostChannelHandlers(requestHost);
   const orderKey = ownerId => `cindy:web:provider-order:v1:${bytesToHex(sha256(ownerId))}`;
-  async function readBilling(view) {
+  const readBilling = view => readSettingsView('/billing/view', view);
+  const readStorage = view => readSettingsView('/storage/view', view);
+  async function readSettingsView(path, view) {
     const owner = ownerStamp();
     if (!owner.dataOwnerId) throw new Error('ACCOUNT_REAUTH_REQUIRED');
-    const result = await rpc('/billing/view', { ...owner, view });
+    const result = await rpc(path, { ...owner, view });
     const current = ownerStamp();
     if (owner.dataOwnerId !== current.dataOwnerId || owner.ownerGeneration !== current.ownerGeneration) {
       throw new Error('OWNER_CHANGED');
@@ -424,16 +426,6 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       devices: Object.freeze([]),
       taskDaily: Object.freeze([]),
       tasks: Object.freeze([]),
-    }),
-    mediaStorageStats: Object.freeze({
-      success: true,
-      blobs: Object.freeze({ totalCount: 0, totalBytes: 0, cacheCount: 0, cacheBytes: 0 }),
-      legacy: Object.freeze({ bytes: 0, fileCount: 0 }),
-      fixedCaches: Object.freeze({
-        legacyImages: Object.freeze({ bytes: 0, fileCount: 0 }),
-        chatAttachments: Object.freeze({ bytes: 0, fileCount: 0 }),
-      }),
-      deadDirs: Object.freeze([]),
     }),
     piKernelState: Object.freeze({
       currentVersion: null,
@@ -935,9 +927,9 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'maker.agentResourceSettingsGet': () => ({ maxProcesses: 4, memoryLimitMb: 4096 }),
     'remoteSsh.list': () => STATIC.remoteSshHosts,
     'remoteSsh.ccMgrListPendingUpgrades': () => STATIC.emptyList,
-    'localDb.databaseSizeWarning.getSettings': () => ({ enabled: false, warningThresholdMb: 1024 }),
-    'localDb.databaseSizeWarning.getStatus': () => ({ status: 'normal', sizeMb: 10, databaseBytes: 0 }),
-    'localDb.databaseSizeWarning.measure': () => ({ databaseBytes: 0 }),
+    'localDb.databaseSizeWarning.getSettings': () => readStorage('warning'),
+    'localDb.databaseSizeWarning.getStatus': () => readStorage('database'),
+    'localDb.databaseSizeWarning.measure': () => readStorage('database'),
     'localThemes.list': () => [],
     'workLouderCodex.getState': () => ({ available: false, connected: false, tasks: [] }),
     'workLouderCodex.probe': () => ({ available: false, connected: false }),
@@ -946,9 +938,11 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'xboxGamepad.probe': () => ({ available: false, connected: false }),
     'xboxGamepad.setEnabled': () => unsupported('xboxGamepad.setEnabled'),
     'selfHostedRelay.command': () => ({ ok: false, unsupported: true }),
-    'dialogueWorkspace.get': () => ({ path: null }),
+    'buddyWorkspace.get': () => readStorage('buddy'),
+    'taskExportDirectory.get': () => readStorage('exports'),
+    'dialogueWorkspace.get': () => readStorage('dialogue'),
     'dialogueWorkspace.set': () => unsupported('dialogueWorkspace.set'),
-    'projectsRoot.get': () => ({ path: null }),
+    'projectsRoot.get': () => readStorage('projects'),
     'projectsRoot.set': () => unsupported('projectsRoot.set'),
     'worktreeRecycle.list': () => [],
     'worktreeRecycle.clean': () => unsupported('worktreeRecycle.clean'),
@@ -961,12 +955,12 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'worktreeRecycle.empty': () => unsupported('worktreeRecycle.empty'),
     'remoteSsh.listHosts': () => [],
     'localDb.maintenance.getLastResult': () => null,
-    'localDb.maintenance.chooseBackupDirectory': () => ({ canceled: true }),
-    'localDb.maintenance.scan': () => ({ sessions: 0, messages: 0, estimatedBytes: 0 }),
+    'localDb.maintenance.chooseBackupDirectory': () => unsupported('localDb.maintenance.chooseBackupDirectory'),
+    'localDb.maintenance.scan': () => unsupported('localDb.maintenance.scan'),
     'localDb.maintenance.schedule': () => unsupported('localDb.maintenance.schedule'),
     'localDb.maintenance.openLastBackupDirectory': () => unsupported('localDb.maintenance.openLastBackupDirectory'),
-    'cindyMediaStorage.stats': () => STATIC.mediaStorageStats,
-    'cindyMediaStorage.scan': () => ({ totalCount: 0, totalBytes: 0, candidateCount: 0, candidateBytes: 0 }),
+    'cindyMediaStorage.stats': () => readStorage('media'),
+    'cindyMediaStorage.scan': () => unsupported('cindyMediaStorage.scan'),
     'cindyMediaStorage.cleanup': () => unsupported('cindyMediaStorage.cleanup'),
     'cindyMediaStorage.reconcile': () => unsupported('cindyMediaStorage.reconcile'),
     'cindyMediaStorage.openLegacyImagesDir': () => unsupported('cindyMediaStorage.openLegacyImagesDir'),
@@ -1138,7 +1132,9 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   function unsupported(path) {
     (window.__cindyRpcFailures ??= []).push({ path, error: 'unsupported' });
     if (window.__cindyRpcFailures.length > 200) window.__cindyRpcFailures.shift();
-    if (path.startsWith('billing.')) return Promise.reject(unsupportedHostChannel(path));
+    if (path.startsWith('billing.') || path.startsWith('cindyMediaStorage.') || path.startsWith('localDb.maintenance.')) {
+      return Promise.reject(unsupportedHostChannel(path));
+    }
     const method = path.split('.').at(-1);
     if (/^(list|get|load|read|fetch|find|search|scan|query|check|status|state|preview|connections|hosts|devices|models|items|tabs|providers|records)/i.test(method)) {
       if (/(list|all|items|rows|history|notes|channels|devices|tasks|runs|sessions|plugins|commands|skills|refs|scopes|candidates|prompts|updates|shares|connections|hosts|tabs|records)/i.test(path)) {

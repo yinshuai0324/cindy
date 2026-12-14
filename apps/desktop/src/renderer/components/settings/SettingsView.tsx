@@ -423,6 +423,7 @@ function SettingsViewContent() {
     hostClientMode: window.electronAPI?.hostClientMode,
     linuxTrayCardAvailable: linuxTrayCard.available,
     voiceRefinementEnabled,
+    storageReadOnly: window.electronAPI?.hostConnection?.client === 'browser',
     voiceReadOnly: window.electronAPI?.hostConnection?.client === 'browser',
     voiceGlobalShortcutSupported: window.electronAPI?.voiceInput?.supportsGlobalShortcut,
     speakerFilter: speakerFilterStatus ? {
@@ -870,7 +871,7 @@ function SettingsViewContent() {
               >
                 <section aria-label={t(storageManagementCardSettings.storage.sectionKey)}>
                   <StorageManagementCard />
-                  <WorktreeRecycleCard />
+                  {!searchContext.storageReadOnly && <WorktreeRecycleCard />}
                 </section>
               </div>
             )}

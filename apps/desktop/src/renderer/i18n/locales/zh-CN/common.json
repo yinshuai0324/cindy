@@ -3326,6 +3326,7 @@
         "databaseSectionTitle": "数据库",
         "overviewTitle": "本地存储空间",
         "overviewDescription": "数据库和媒体缓存保存在这台电脑上，Cindy 不会自动删除历史记录。",
+        "browserHint": "这里显示主机的存储占用和目录。网页仅供查看，无法清理文件或更改目录。",
         "locationsSectionTitle": "存储位置",
         "locationsSectionHint": "更改仅作用于之后新建的内容",
         "databaseThresholdStatus": "数据库已达提醒阈值的 {{percent}}%（阈值 {{threshold}} G）",

@@ -3326,6 +3326,7 @@
         "databaseSectionTitle": "資料庫",
         "overviewTitle": "此機儲存",
         "overviewDescription": "資料庫與媒體快取皆存於此機，Cindy 不自刪歷史記錄。",
+        "browserHint": "此為主機所用空間及目錄。網頁僅供查閱，不可清理檔案或改易目錄。",
         "locationsSectionTitle": "儲存之所",
         "locationsSectionHint": "更改唯及嗣後新建之物",
         "databaseThresholdStatus": "庫容已及警閾之 {{percent}}%（閾 {{threshold}} G）",

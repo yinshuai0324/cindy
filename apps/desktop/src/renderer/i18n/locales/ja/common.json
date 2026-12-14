@@ -3326,6 +3326,7 @@
         "databaseSectionTitle": "データベース",
         "overviewTitle": "ローカルストレージ",
         "overviewDescription": "データベースとメディアキャッシュはこのコンピューターに保存されます。Cindy は履歴を自動削除しません。",
+        "browserHint": "ホストのストレージ使用量とフォルダーを確認できます。ブラウザーからファイルを削除したり、フォルダーを変更したりすることはできません。",
         "locationsSectionTitle": "保存先",
         "locationsSectionHint": "変更は以降に新規作成される項目にのみ適用されます",
         "databaseThresholdStatus": "データベースは通知しきい値（{{threshold}} G）の {{percent}}% です",

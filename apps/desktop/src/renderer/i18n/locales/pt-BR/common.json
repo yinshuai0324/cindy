@@ -3412,6 +3412,7 @@
         "databaseSectionTitle": "Banco de dados",
         "overviewTitle": "Visão geral do armazenamento local",
         "overviewDescription": "Seu banco de dados e cache de mídia ficam neste computador. Cindy não exclui seu histórico automaticamente.",
+        "browserHint": "Veja o uso do armazenamento e as pastas do host. Não é possível excluir arquivos nem alterar pastas pelo navegador.",
         "locationsSectionTitle": "Locais de armazenamento",
         "locationsSectionHint": "As alterações se aplicam apenas a novos itens",
         "databaseThresholdStatus": "Banco de dados em {{percent}}% do limite de aviso de {{threshold}} G",

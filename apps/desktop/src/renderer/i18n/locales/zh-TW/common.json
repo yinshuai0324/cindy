@@ -3326,6 +3326,7 @@
         "databaseSectionTitle": "資料庫",
         "overviewTitle": "本機儲存空間",
         "overviewDescription": "資料庫和媒體快取保存在這台電腦上，Cindy 不會自動刪除歷史記錄。",
+        "browserHint": "這裡顯示主機上的儲存空間用量與目錄。網頁僅供檢視，無法清理檔案或變更目錄。",
         "locationsSectionTitle": "儲存位置",
         "locationsSectionHint": "變更僅套用於之後新建的內容",
         "databaseThresholdStatus": "資料庫已達提醒閾值的 {{percent}}%（閾值 {{threshold}} G）",

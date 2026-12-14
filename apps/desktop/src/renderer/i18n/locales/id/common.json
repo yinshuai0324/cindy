@@ -3361,6 +3361,7 @@
         "databaseSectionTitle": "Basis data",
         "overviewTitle": "Ringkasan penyimpanan lokal",
         "overviewDescription": "Basis data dan cache media disimpan di komputer ini; Cindy tidak menghapus riwayat secara otomatis.",
+        "browserHint": "Lihat penggunaan penyimpanan dan folder di host. Anda tidak dapat menghapus file atau mengubah folder dari browser.",
         "locationsSectionTitle": "Lokasi penyimpanan",
         "locationsSectionHint": "Perubahan hanya berlaku untuk item baru",
         "databaseThresholdStatus": "Basis data mencapai {{percent}}% dari ambang pengingat {{threshold}} G",

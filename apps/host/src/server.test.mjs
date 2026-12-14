@@ -875,6 +875,51 @@ test('browser Feishu registration requires same-origin pairing and rejects crede
   assert.deepEqual(calls, [['list', false], ['list', false]]);
 });
 
+test('storage reads require a paired same-origin session and reject other owners, paths, actions and intervening holds', async t => {
+  const webAuth = createWebAuth();
+  const cookie = 'cindy_host_web=' + webAuth.exchange(webAuth.pair());
+  const headers = { host: '127.0.0.1:3456', origin: 'http://127.0.0.1:3456', 'content-type': 'application/json', cookie };
+  const owner = { dataOwnerId: 'owner', ownerGeneration: 2 };
+  let held = true;
+  let generation = 1;
+  let reads = 0;
+  let onRead = () => {};
+  const request = await withServer(t, { webAuth, isOwnerReady: () => true, readSessionOwnerStamp: () => owner,
+    profileHold: () => held, profileHoldGeneration: () => generation,
+    webStorage: { dialogue(ctx) {
+      assert.deepEqual(ctx.owner, owner);
+      reads++;
+      onRead();
+      return { directory: '/fixture/dialogues', isCustomized: false };
+    } },
+  });
+  const post = (body = {}, override = {}) => request('/api/storage/view', {
+    method: 'POST', headers: { ...headers, ...override }, body: JSON.stringify({ ...owner, view: 'dialogue', ...body }),
+  });
+  assert.equal((await post()).status, 409);
+  held = false;
+  assert.equal((await post({}, { cookie: '' })).status, 401);
+  assert.equal((await post({}, { cookie: '', authorization: 'Bearer ' + TOKEN })).status, 403);
+  assert.equal((await post({}, { origin: 'https://other.invalid' })).status, 403);
+  assert.equal((await post({ ownerGeneration: 1 })).status, 409);
+  assert.equal((await post({ path: '/tmp' })).status, 400);
+  for (const view of ['constructor', '__proto__', 'cleanup', 'reset', 'open', 'directory:choose']) {
+    assert.equal((await post({ view })).status, 400);
+  }
+  assert.equal(reads, 0);
+  const result = await post();
+  assert.equal(result.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(result.body, { directory: '/fixture/dialogues', isCustomized: false });
+  onRead = () => { generation++; };
+  assert.equal((await post()).status, 409);
+  onRead = () => { owner.ownerGeneration++; };
+  assert.equal((await post()).status, 409);
+  onRead = () => { throw new Error('private path'); };
+  assert.deepEqual((await post()).body, { error: 'STORAGE_UNAVAILABLE' });
+  onRead = () => webAuth.clear();
+  assert.equal((await post()).status, 409);
+});
+
 test('web billing reads only projected views for the paired personal account and checks the owner again on reply', async t => {
   const webAuth = createWebAuth();
   const cookie = 'cindy_host_web=' + webAuth.exchange(webAuth.pair());

@@ -332,6 +332,36 @@ test('Feishu browser cancellation and owner changes stop polling and block stale
   await assert.rejects(b.api.openExternal(verificationUrl), /HOST_CHANNEL_UNSUPPORTED/);
 });
 
+test('web storage reads real usage and workspace shapes without accepting paths or running cleanup', async () => {
+  const views = {
+    database: { databaseBytes: 321 },
+    warning: { thresholdGiB: 15, disabled: false },
+    media: { success: true, blobs: { totalBytes: 456 } },
+    dialogue: { directory: '/fixture/dialogues', isCustomized: false },
+    buddy: { directory: '/fixture/bots', isCustomized: false },
+    projects: { path: '/fixture/Projects', source: 'default', exists: false },
+    exports: { path: null, exists: false, unreadable: false },
+  };
+  const boot = { auth: { ownerId: 'owner', ownerGeneration: 2 } };
+  const b = browser((_url, body) => views[body.view], `window.__cindyBoot = ${JSON.stringify(boot)};\n${source}`);
+  const api = b.api;
+  assert.equal((await api.dialogueWorkspace.get('/other')).directory, '/fixture/dialogues');
+  assert.equal((await api.buddyWorkspace.get()).directory, '/fixture/bots');
+  assert.equal((await api.projectsRoot.get()).path, '/fixture/Projects');
+  assert.equal((await api.taskExportDirectory.get()).path, null);
+  assert.equal((await api.cindyMediaStorage.stats()).blobs.totalBytes, 456);
+  assert.equal((await api.localDb.databaseSizeWarning.measure()).databaseBytes, 321);
+  assert.equal((await api.localDb.databaseSizeWarning.getSettings()).thresholdGiB, 15);
+  assert.deepEqual(b.calls[0], { url: '/api/storage/view', credentials: 'same-origin',
+    body: { dataOwnerId: 'owner', ownerGeneration: 2, view: 'dialogue' } });
+  await assert.rejects(api.cindyMediaStorage.scan(), /HOST_CHANNEL_UNSUPPORTED/);
+  await assert.rejects(api.localDb.maintenance.scan(), /HOST_CHANNEL_UNSUPPORTED/);
+  assert.equal(b.calls.length, 7);
+  const read = api.projectsRoot.get();
+  b.window.__cindyBoot.auth.ownerGeneration++;
+  await assert.rejects(read, /OWNER_CHANGED/);
+});
+
 test('browser billing uses the active owner, rejects stale replies and never substitutes arrays for unsupported pages', async () => {
   const boot = { auth: { ownerId: 'owner', ownerGeneration: 2 } };
   const b = browser((_url, body) => ({ view: body.view }), `window.__cindyBoot = ${JSON.stringify(boot)};\n${source}`);

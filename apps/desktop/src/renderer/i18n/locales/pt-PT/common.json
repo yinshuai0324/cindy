@@ -3412,6 +3412,7 @@
         "databaseSectionTitle": "Base de dados",
         "overviewTitle": "Visão geral do armazenamento local",
         "overviewDescription": "A base de dados e a cache multimédia permanecem neste computador. O Cindy não elimina automaticamente o seu histórico.",
+        "browserHint": "Consulte a utilização do armazenamento e as pastas do anfitrião. Não é possível eliminar ficheiros nem alterar pastas no navegador.",
         "locationsSectionTitle": "Locais de armazenamento",
         "locationsSectionHint": "As alterações aplicam-se apenas a novos itens",
         "databaseThresholdStatus": "Base de dados a {{percent}}% do limite de aviso de {{threshold}} G",

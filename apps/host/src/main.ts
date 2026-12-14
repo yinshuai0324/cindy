@@ -292,6 +292,7 @@ import { assembleWindowTerminal } from './assembly/window-terminal.js';
 import { createSkillhubPackageUpload } from './skills/skillhub-publication.js';
 import { createHostIpcBindings } from './ipc-bindings/index.js';
 import { createHostProfile } from './ipc-bindings/profile.js';
+import { createWebStorageReads } from './ipc-bindings/web-storage.js';
 import { assembleDatabaseSizeWarning } from './assembly/database-size-warning.js';
 import { assembleAtContext } from './assembly/maker-at-context.js';
 import { hostAssemblySources } from './assembly/wiring/index.js';
@@ -3616,6 +3617,8 @@ const hostWiringServices: Parameters<typeof hostAssemblySources>[0] & SharedWiri
   get telegram() { return telegram; },
   getWorktreeLifecycle: () => hostWorktreeLifecycle ??= createHostWorktreeLifecycle(profileDir),
 };
+const databaseSizeWarning = assembleDatabaseSizeWarning(profileDir, runtime, () =>
+  eventHub.publish({ type: 'plugin_push', channel: 'database-size-warning:changed', payload: undefined }));
 const hostAssemblyContext = createHostAssemblyContext(hostAssemblySources(hostWiringServices));
 const hostLearn = learnRuntimeFor(hostAssemblyContext);
 
@@ -3732,8 +3735,7 @@ const ipcRoute = createSkillhubHostIpcRoute({
     },
     getLiveSession: id => agentGraph?.maker.getSession(id),
     getContextLiveSession: id => agentGraph?.maker.getSession(id),
-    ...assembleDatabaseSizeWarning(profileDir, runtime, () =>
-      eventHub.publish({ type: 'plugin_push', channel: 'database-size-warning:changed', payload: undefined })),
+    ...databaseSizeWarning,
     getBotModelChain: () => botModelChainStore,
     getImProjectionPorts: async () => ({
       providers: await readImProjectionProviders(),
@@ -4019,6 +4021,7 @@ const serverDeps = {
   browserTrustDir: process.env.CINDY_HOST_REMEMBER_BROWSER === '1' ? profileDir : undefined,
   webDeviceControl: process.env.CINDY_HOST_WEB_DEVICE_CONTROL === '1',
   webBilling: createWebBillingReads(hostAssemblyContext.billing),
+  webStorage: createWebStorageReads({ ownerLocations }, databaseSizeWarning),
   webSelfDevice: () => {
     if (!deviceLink || !remoteIdentityReady || !account.authenticated || authClosed || !currentDeviceId) return null;
     const realm = account.realm === 'cn' ? 'cn' : 'global';

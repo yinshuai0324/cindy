@@ -54,15 +54,15 @@ function sessionCookie(viaLan, value) {
   return `${name}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${value ? 43200 : 0}${viaLan ? '; Secure' : ''}`;
 }
 
-async function webBilling(request, response, deps, current) {
+async function webSettingsView(request, response, deps, views, errorCode, current) {
   const { cookie, origin } = request.headers;
-  if (!deps.webBilling || !origin || !deps.webAuth.accepts(cookie)
+  if (!views || !origin || request.headers.authorization !== undefined || !deps.webAuth.accepts(cookie)
     || !/^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? '')) {
     return send(response, 403, { error: 'PERMISSION_DENIED' });
   }
   const body = await readJson(request, 2048);
   if (!body || Object.keys(body).sort().join(',') !== 'dataOwnerId,ownerGeneration,view'
-    || typeof body.view !== 'string' || !Object.hasOwn(deps.webBilling, body.view)) {
+    || typeof body.view !== 'string' || !Object.hasOwn(views, body.view)) {
     return send(response, 400, { error: 'INVALID_PARAMS' });
   }
   const valid = () => {
@@ -76,11 +76,11 @@ async function webBilling(request, response, deps, current) {
   response.once('close', abort);
   try {
     const owner = { dataOwnerId: body.dataOwnerId, ownerGeneration: body.ownerGeneration };
-    const result = await deps.webBilling[body.view]({ owner, signal: controller.signal });
+    const result = await views[body.view]({ owner, signal: controller.signal });
     if (!valid()) return send(response, 409, { error: 'PRECONDITION_FAILED' });
     send(response, 200, result);
   } catch {
-    if (!response.destroyed) send(response, 502, { error: 'BILLING_UNAVAILABLE' });
+    if (!response.destroyed) send(response, 502, { error: errorCode });
   } finally {
     response.off('close', abort);
   }
@@ -638,9 +638,14 @@ export function createHostServer(input) {
           send(response, result.status, result.body);
           return;
         }
-        if (url.pathname === '/api/billing/view') {
-          await webBilling(request, response, deps, () => !request.aborted && !response.destroyed
-            && !ownerRequestUnavailable() && ingressOwnerDrain === ownerDrainGeneration);
+        if (url.pathname === '/api/billing/view' || url.pathname === '/api/storage/view') {
+          const storage = url.pathname === '/api/storage/view';
+          const hold = deps.profileHoldGeneration?.();
+          const held = storage && Boolean(deps.profileHold?.());
+          await webSettingsView(request, response, deps, storage ? deps.webStorage : deps.webBilling,
+            storage ? 'STORAGE_UNAVAILABLE' : 'BILLING_UNAVAILABLE', () =>
+              !request.aborted && !response.destroyed && !ownerRequestUnavailable() && ingressOwnerDrain === ownerDrainGeneration
+              && (!storage || (!held && !deps.profileHold?.() && hold === deps.profileHoldGeneration?.())));
           return;
         }
         if (url.pathname === '/api/device-link/control' || url.pathname === '/api/device-link/self') {
