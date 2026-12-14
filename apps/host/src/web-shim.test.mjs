@@ -150,6 +150,55 @@ test('browser startup reads the default splash synchronously without a desktop c
   assert.equal(b.window.__cindyRpcFailures?.length ?? 0, 0);
 });
 
+test('the web switch reads Host state, sends booleans and publishes relay changes', async () => {
+  let enabled = false;
+  let status = 'stopped';
+  const b = browser((_url, body) => {
+    if ('enabled' in body) {
+      enabled = body.enabled;
+      status = enabled ? 'connecting' : 'stopped';
+    }
+    return { remoteControlEnabled: enabled, linkStatus: status, controlledBy: [], connectionIssue: null,
+      instanceId: 'host', ownerGeneration: 7 };
+  });
+  b.window.__cindyBoot = { auth: { ownerId: 'owner' }, webDeviceControl: true };
+  const api = b.api.deviceLink;
+  const changes = [];
+  const links = [];
+  api.onControlEnabledChanged(p => changes.push(p.remoteControlEnabled));
+  api.onStatusChanged(p => links.push(p.status));
+  assert.equal((await api.getState()).remoteControlEnabled, false);
+  assert.equal((await api.setEnabled(true)).remoteControlEnabled, true);
+  status = 'online';
+  assert.equal((await api.getState()).linkStatus, 'online');
+  await api.setEnabled(false);
+  assert.equal((await api.getState()).remoteControlEnabled, false);
+  assert.deepEqual(changes, [true, false]);
+  assert.deepEqual(links, ['connecting', 'online', 'stopped']);
+  assert.deepEqual(b.calls.map(c => c.body.enabled), [undefined, true, undefined, false, undefined]);
+  assert.ok(b.calls.every(c => c.credentials === 'same-origin' && c.url === '/api/device-link/control'));
+  assert.deepEqual(b.calls[1].body, { dataOwnerId: 'owner', ownerGeneration: 7, instanceId: 'host', enabled: true });
+});
+
+test('the web switch fails closed on invalid inputs, a rejected write or a stale page', async () => {
+  const b = browser((_url, body) => 'enabled' in body
+    ? new Response('{}', { status: 409 })
+    : { instanceId: 'host', ownerGeneration: 1, remoteControlEnabled: false, linkStatus: 'stopped', controlledBy: [] });
+  const api = b.api.deviceLink;
+  await assert.rejects(api.setEnabled(true));
+  b.window.__cindyBoot = { auth: { ownerId: 'owner' }, webDeviceControl: true };
+  await assert.rejects(api.setEnabled('false'));
+  assert.equal(b.calls.length, 0);
+  await api.getState();
+  const changes = [];
+  api.onControlEnabledChanged(s => changes.push(s.remoteControlEnabled));
+  await assert.rejects(api.setEnabled(true), { code: 'HTTP_409' });
+  assert.deepEqual(changes, []);
+  b.window.__cindyBoot.auth.ownerId = 'other';
+  await assert.rejects(api.setEnabled(true));
+  assert.equal(b.calls.length, 2);
+});
+
 test('browser device management can poll an empty peer link snapshot without desktop IPC', async () => {
   const b = browser();
   for (let i = 0; i < 2; i++) {

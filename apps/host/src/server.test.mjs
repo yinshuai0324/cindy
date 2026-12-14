@@ -788,6 +788,60 @@ test('expired pairing codes and browser sessions cannot authorize a client', () 
   assert.equal(auth.accepts(`cindy_host_web=${session}`), false);
 });
 
+test('paired web controls are opt-in, same-origin and bound to a current Host and account', async t => {
+  const webAuth = createWebAuth();
+  const cookie = 'cindy_host_web=' + webAuth.exchange(webAuth.pair());
+  const calls = [];
+  const owner = { dataOwnerId: 'owner-1', ownerGeneration: 3 };
+  const deps = {
+    webAuth, instanceId: 'live', isOwnerReady: () => true, readSessionOwnerStamp: () => owner,
+    remoteControl: async (action, args) => {
+      calls.push([action, args]);
+      return { enabled: action === 'enable', status: action === 'enable' ? 'connecting' : 'stopped',
+        issue: null, controllers: [], pending: action === 'disable', privateField: 'not-for-browser' };
+    },
+  };
+  const closed = await withServer(t, deps);
+  const request = await withServer(t, { ...deps, webDeviceControl: true });
+  const path = '/api/device-link/control';
+  const origin = 'http://127.0.0.1:3456';
+  const headers = { host: '127.0.0.1:3456', origin, 'content-type': 'application/json', cookie };
+  const read = { dataOwnerId: owner.dataOwnerId };
+  const on = { ...owner, instanceId: 'live', enabled: true };
+  const post = (body, changes = {}, run = request) => run(path, {
+    method: 'POST', headers: { ...headers, ...changes }, body: JSON.stringify(body),
+  });
+  assert.equal((await post(on, {}, closed)).status, 403);
+  assert.equal((await post(on, { cookie: '' })).status, 401);
+  assert.equal((await post(on, { cookie: '', authorization: 'Bearer ' + TOKEN })).status, 403);
+  assert.equal((await post(on, { origin: 'http://localhost:3456' })).status, 403);
+  assert.equal((await post(on, { origin: '' })).status, 403);
+  assert.equal((await post(on, { 'content-type': 'text/plain' })).status, 403);
+  assert.equal((await post({ ...on, enabled: 'false' })).status, 400);
+  assert.equal((await post({ ...on, action: 'ssh-access-on' })).status, 400);
+  assert.equal((await post({ ...read, enabled: true })).status, 400);
+  assert.equal((await post({ ...on, instanceId: 'stale' })).status, 409);
+  assert.equal((await post({ ...on, ownerGeneration: 2 })).status, 409);
+  assert.equal((await post({ dataOwnerId: 'owner-2' })).status, 409);
+  assert.equal((await request('/control/remote', { method: 'POST', headers, body: JSON.stringify(on) })).status, 401);
+  assert.deepEqual(calls, []);
+  const first = await post(read);
+  assert.equal(first.status, 200);
+  assert.equal(first.body.instanceId, 'live');
+  assert.equal(first.body.ownerGeneration, 3);
+  assert.equal(first.body.remoteControlEnabled, false);
+  assert.equal(first.body.privateField, undefined);
+  const enabled = await post(on);
+  assert.equal(enabled.body.remoteControlEnabled, true);
+  assert.equal(enabled.body.linkStatus, 'connecting');
+  const disabled = await post({ ...on, enabled: false });
+  assert.equal(disabled.body.remoteControlEnabled, false);
+  assert.equal(disabled.body.pending, true);
+  assert.deepEqual(calls, [['status', {}], ['enable', {}], ['disable', {}]]);
+  webAuth.clear();
+  assert.equal((await post(on)).status, 401);
+});
+
 test('remote control changes require the local profile bearer and current instance', async t => {
   let called = 0;
   const request = await withServer(t, { instanceId: 'live', remoteControl: async (action, body) => { called++; return { action, deviceId: body.deviceId }; } });

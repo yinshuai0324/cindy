@@ -3994,6 +3994,7 @@ const serverDeps = {
   subagentRuns: subagentReads,
   token: apiToken,
   browserTrustDir: process.env.CINDY_HOST_REMEMBER_BROWSER === '1' ? profileDir : undefined,
+  webDeviceControl: process.env.CINDY_HOST_WEB_DEVICE_CONTROL === '1',
   shimPath: layout.shimPath,
   shimPrebuilt: layout.packaged,
   bootValues: () => {
