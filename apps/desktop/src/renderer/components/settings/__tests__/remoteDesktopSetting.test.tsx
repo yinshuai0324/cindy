@@ -117,3 +117,20 @@ it('skips the service refresh if setup finishes after unmount', async () => {
   expect(windowsSupport).toHaveBeenCalledExactlyOnceWith(true);
   expect(state).toHaveBeenCalledExactlyOnceWith(true);
 });
+
+it('explains the headless desktop limitation without polling permissions', () => {
+  vi.stubGlobal('__CINDY_HOST_WEB__', true);
+  const state = vi.fn();
+  const enable = vi.fn();
+  try {
+    Object.assign(window, { electronAPI: { platform: 'linux', remoteDesktop: { state, enable } } });
+    render(<RemoteDesktopSetting />);
+    expect((screen.getByRole('switch') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('remoteDesktop.headlessUnavailable')).toBeTruthy();
+    expect(screen.queryByText('remoteDesktop.permissionHint')).toBeNull();
+    expect(state).not.toHaveBeenCalled();
+    expect(enable).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

@@ -146,9 +146,9 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     }, deviceState.linkStatus === 'connecting' ? 2000 : 8000);
   }
 
-  function requestDeviceState(enabled) {
+  function requestDeviceState(change) {
     const dataOwnerId = window.__cindyBoot?.auth?.ownerId;
-    const write = enabled !== undefined;
+    const write = change !== undefined;
     const task = deviceQueue.then(async () => {
       const current = () => !deviceClosed && window.__cindyBoot?.auth?.ownerId === dataOwnerId;
       if (!current() || !dataOwnerId || !window.__cindyBoot?.webDeviceControl) {
@@ -158,10 +158,12 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       if (write && !previous) throw new Error('Read the current device state before changing it');
       const result = await rpc('/device-link/control', {
         dataOwnerId,
-        ...(write && { enabled, instanceId: previous.instanceId, ownerGeneration: previous.ownerGeneration }),
+        ...(write && { ...change, instanceId: previous.instanceId, ownerGeneration: previous.ownerGeneration }),
       });
       if (!current() || !result?.instanceId || !Number.isInteger(result.ownerGeneration)
-        || typeof result.remoteControlEnabled !== 'boolean' || (write && result.remoteControlEnabled !== enabled)
+        || typeof result.remoteControlEnabled !== 'boolean'
+        || (change?.enabled !== undefined && result.remoteControlEnabled !== change.enabled)
+        || (change?.remoteTerminalEnabled !== undefined && result.remoteTerminalEnabled !== change.remoteTerminalEnabled)
         || !['stopped', 'connecting', 'online'].includes(result.linkStatus)) {
         throw new Error('Invalid or stale Host device state');
       }
@@ -171,6 +173,9 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       pollDeviceState();
       if (previous && previous.remoteControlEnabled !== state.remoteControlEnabled) {
         emit('deviceLink.onControlEnabledChanged', { remoteControlEnabled: state.remoteControlEnabled });
+      }
+      if (previous && previous.remoteTerminalEnabled !== state.remoteTerminalEnabled) {
+        emit('deviceLink.onRemoteTerminalEnabledChanged', { remoteTerminalEnabled: state.remoteTerminalEnabled });
       }
       if (previous && previous.linkStatus !== state.linkStatus) {
         emit('deviceLink.onStatusChanged', { status: state.linkStatus });
@@ -504,7 +509,12 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'deviceLink.setEnabled': ([enabled]) => {
       if (typeof enabled !== 'boolean') return Promise.reject(new TypeError('Expected a boolean'));
       deviceRead = undefined;
-      return requestDeviceState(enabled);
+      return requestDeviceState({ enabled });
+    },
+    'deviceLink.setRemoteTerminalEnabled': ([remoteTerminalEnabled]) => {
+      if (typeof remoteTerminalEnabled !== 'boolean') return Promise.reject(new TypeError('Expected a boolean'));
+      deviceRead = undefined;
+      return requestDeviceState({ remoteTerminalEnabled });
     },
     'deviceLink.listDevices': () => STATIC.deviceLinkDevices,
     'deviceLink.getPeerLinks': () => STATIC.deviceLinkPeerLinks,
@@ -1185,6 +1195,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       get(_target, prop) {
         if (path === '' && prop in SYNC_VALUES) return SYNC_VALUES[prop];
         const full = path ? `${path}.${String(prop)}` : String(prop);
+        if (full === 'deviceLink.setRemoteTerminalEnabled' && !window.__cindyBoot?.webRemoteTerminal) return undefined;
         if (full in VALUE_CHANNELS && path !== '') return VALUE_CHANNELS[full];
         if (path === '' && full in VALUE_CHANNELS) return VALUE_CHANNELS[full];
         if (prop === 'then') return undefined;

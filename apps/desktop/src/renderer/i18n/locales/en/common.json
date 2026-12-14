@@ -1290,6 +1290,7 @@
     "attentionCount": "Sessions needing attention: {{count}}"
   },
   "remoteDesktop": {
+    "headlessUnavailable": "This Host has no graphical desktop to share.",
     "windowsTitle": "Lock screen control",
     "windowsready": "Enabled for this Cindy process. Restarting Cindy requires administrator authorization again.",
     "windowsmissing": "Allow control of the lock screen and administrator prompts. Administrator authorization is required.",
@@ -8535,6 +8536,7 @@
           "toastFailed": "Couldn’t request the update. Try again later."
         }
       },
+      "hostPowerUnavailable": "This Host cannot manage system power, so remote sleep and restart are unavailable.",
       "remotePowerControl": "Allow remote sleep and restart",
       "remotePowerControlHint": "Other devices on your account can put this computer to sleep or restart it after confirmation. Wake-on-LAN doesn’t need this.",
       "wol": {

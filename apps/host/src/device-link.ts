@@ -1,4 +1,6 @@
 import { HOST_IPC_FAMILIES } from '@cindy/maker-shared/host-ipc-registry';
+import { HostTerminalService } from '../../desktop/src/main/terminal/hostTerminalService.js';
+import { RemoteTerminalHostService } from '../../desktop/src/main/terminal/remoteTerminalService.js';
 import { COMPANION_CLOUD_CAPS_CHANNEL, COMPANION_CLOUD_FLUSH_CHANNEL, COMPANION_CLOUD_HAND_OVER_CHANNEL,
   COMPANION_CLOUD_REMOTE_HAND_OVER_VERSION, COMPANION_CLOUD_TARGETS_CHANNEL, CREATE_SESSION_AND_ENQUEUE_CHANNEL, companionCloudCapsVersion, companionCloudReceiveVersion, isInFlightDeviceLinkError, parseCompanionCloudRemoteActionResult, parseCompanionCloudRemoteTargets } from '@cindy/device-link';
 import {
@@ -266,7 +268,7 @@ export const HOST_DISPATCH_PORTS_WHILE_HELD = Object.freeze({
   sshAccessTarget: 'refused-at-entry',
   sshTunnel: 'refused-at-entry',
   remoteVoiceCall: 'unbound',
-  remoteTerminal: 'unbound',
+  remoteTerminal: 'service-gate',
 } as const satisfies Record<keyof InboundDispatchPorts, 'read' | 'service-gate' | 'refused-at-entry' | 'unbound'>);
 type UnboundDispatchPort = { [K in keyof typeof HOST_DISPATCH_PORTS_WHILE_HELD]:
   (typeof HOST_DISPATCH_PORTS_WHILE_HELD)[K] extends 'unbound' ? K : never }[keyof typeof HOST_DISPATCH_PORTS_WHILE_HELD];
@@ -282,6 +284,7 @@ import { normalizeDeviceLinkSetModelWireArgs } from '../../desktop/src/main/make
 type ServiceResult = { status: number; body: any };
 const TRANSPORT_STATEMENT_WAIT_MS = 2_000;
 export interface HostDeviceLinkPorts {
+  allowRemoteTerminal?: boolean;
   dispatchHistoryQuery?: DispatchHistoryQuery;
   settingsAuthority?: HostDeviceLinkSettingsAuthority;
   revocationEvidence?(): DeviceLinkRevocationEvidence | undefined;
@@ -456,6 +459,17 @@ export function createHostDeviceLink(deps: HostDeviceLinkPorts) {
   const assertCurrent = () => { if (!current()) throw new Error('[NOT_FOUND] Host account changed'); };
   const controllerAllowed = (peer: string) => current() && deps.canRegister() && !isScopedPeer(peer)
     && settings.readDeviceLinkSettings().remoteControlEnabled && access.isControllerAccessAllowed(peer);
+  let delegatedToDaemon = false;
+  const remoteTerminal = deps.allowRemoteTerminal === true && !desktopOwnsSettings
+    ? new RemoteTerminalHostService({
+      terminalService: new HostTerminalService(),
+      isEnabled: () => {
+        if (!current() || delegatedToDaemon || !deps.canRegister() || deps.profileHold?.()) return false;
+        const value = settings.readDeviceLinkSettings();
+        return value.remoteControlEnabled && value.remoteTerminalEnabled === true;
+      },
+      isControllerAllowed: controllerAllowed,
+    }) : null;
   const call = async (path: string, body?: any, extraContext?: { assertCurrent?: () => void }) => {
     assertCurrent();
     const source = getDeviceLinkInvokeContext();
@@ -1889,6 +1903,7 @@ export function createHostDeviceLink(deps: HostDeviceLinkPorts) {
     RECOVERY_CHECKPOINT_MARKER, remoteWorkingDirRejectionToIpcError,
     sshAccessTarget: () => (current() ? sshAccess : null),
     sshTunnel: () => (current() && !deps.profileHold?.() ? sshTunnel : null),
+    remoteTerminal: () => remoteTerminal,
   });
   assertDispatchPortsClassified(dispatchPorts);
   const dispatch = createInboundDispatch(dispatchPorts);
@@ -2735,7 +2750,6 @@ export function createHostDeviceLink(deps: HostDeviceLinkPorts) {
       () => { access.noteControllerAccessDenied(deviceId); dispatch.purgeRevokedController(deviceId); },
     );
   }
-  let delegatedToDaemon = false;
   let daemonInboundBridgeAttached = false;
   let daemonEdgeStatus: { connected: boolean; issue: string | null } | null = null;
   const decodeJwtExpMs = (token: string): number | undefined => {
@@ -2967,6 +2981,9 @@ export function createHostDeviceLink(deps: HostDeviceLinkPorts) {
     canAuthorize: (peer: string) => current() && client.getStatus() === 'online' && deps.canRegister()
       && settings.readDeviceLinkSettings().remoteControlEnabled && !settings.readDeviceLinkSettings().revokedControllers.includes(peer),
     state: () => ({ enabled: settings.readDeviceLinkSettings().remoteControlEnabled,
+      ...(remoteTerminal && !delegatedToDaemon && {
+        remoteTerminalEnabled: settings.readDeviceLinkSettings().remoteTerminalEnabled === true,
+      }),
       status: delegatedToDaemon
         ? (daemonEdgeStatus?.connected ? 'online' : 'connecting')
         : client.getStatus(),
@@ -3070,6 +3087,28 @@ export function createHostDeviceLink(deps: HostDeviceLinkPorts) {
         sync,
       );
       return { ...this.state(), ...(confirmation && { pending: true }) };
+    },
+    async setRemoteTerminalEnabled(enabled: boolean) {
+      assertCurrent();
+      refuseHostSettingWrite();
+      if (!remoteTerminal || delegatedToDaemon || typeof enabled !== 'boolean') {
+        throw new Error('[NOT_SUPPORTED] Remote terminal is unavailable');
+      }
+      await settings.updateDeviceLinkSetting('remoteTerminalEnabled', () => {
+        assertCurrent();
+        if (enabled) {
+          refuseControlWhileHeld();
+          if (delegatedToDaemon || !deps.canRegister() || !settings.readDeviceLinkSettings().remoteControlEnabled) {
+            throw new Error('[PRECONDITION_FAILED] Enable device control first');
+          }
+        }
+        return enabled;
+      });
+      if (!enabled) {
+        dispatch.invalidateRemoteTerminalAuthorization();
+        remoteTerminal.closeAll('disabled');
+      }
+      return this.state();
     },
     async setAgentNetEnabled(enabled: boolean) {
       assertCurrent();

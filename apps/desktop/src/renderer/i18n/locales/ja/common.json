@@ -1278,6 +1278,7 @@
     "attentionCount": "対応が必要なタスク：{{count}}"
   },
   "remoteDesktop": {
+    "headlessUnavailable": "この Host には共有できるグラフィカルデスクトップがありません。",
     "windowsTitle": "ロック画面の操作",
     "windowsready": "現在の Cindy で有効です。Cindy を再起動すると管理者の再承認が必要です。",
     "windowsmissing": "ロック画面と管理者の確認画面を操作するには管理者の承認が必要です。",
@@ -8474,6 +8475,7 @@
           "toastFailed": "更新をリクエストできませんでした。しばらくしてから再試行してください。"
         }
       },
+      "hostPowerUnavailable": "この Host では電源管理ができないため、リモートでのスリープと再起動は利用できません。",
       "remotePowerControl": "リモートスリープと再起動を許可",
       "remotePowerControlHint": "同じアカウントの他のデバイスから、確認のうえこのコンピューターをスリープ・再起動できます。Wake-on-LAN にはこの設定は不要です。",
       "wol": {

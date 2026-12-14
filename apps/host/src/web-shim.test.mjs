@@ -150,6 +150,31 @@ test('browser startup reads the default splash synchronously without a desktop c
   assert.equal(b.window.__cindyRpcFailures?.length ?? 0, 0);
 });
 
+test('remote terminal availability and updates are independent from the Host control switch', async () => {
+  let enabled = false;
+  const b = browser((_url, body) => {
+    if ('remoteTerminalEnabled' in body) enabled = body.remoteTerminalEnabled;
+    return { instanceId: 'host', ownerGeneration: 2, remoteControlEnabled: true, remoteTerminalEnabled: enabled,
+      linkStatus: 'online', controlledBy: [] };
+  });
+  b.window.__cindyBoot = { webDeviceControl: true, auth: { ownerId: 'owner' } };
+  const api = b.api.deviceLink;
+  assert.equal(api.setRemoteTerminalEnabled, undefined);
+  b.window.__cindyBoot.webRemoteTerminal = true;
+  const updates = [];
+  api.onRemoteTerminalEnabledChanged(p => updates.push(p.remoteTerminalEnabled));
+  assert.equal((await api.getState()).remoteTerminalEnabled, false);
+  await assert.rejects(api.setRemoteTerminalEnabled(1));
+  assert.equal((await api.setRemoteTerminalEnabled(true)).remoteTerminalEnabled, true);
+  assert.equal((await api.getState()).remoteTerminalEnabled, true);
+  assert.equal((await api.setRemoteTerminalEnabled(false)).remoteControlEnabled, true);
+  assert.deepEqual(updates, [true, false]);
+  assert.deepEqual(b.calls[1].body, { dataOwnerId: 'owner', instanceId: 'host', ownerGeneration: 2, remoteTerminalEnabled: true });
+  await assert.rejects(api.setRemotePowerControlEnabled(true), /HOST_CHANNEL_UNSUPPORTED/);
+  await assert.rejects(b.api.remoteDesktop.enable(true), /HOST_CHANNEL_UNSUPPORTED/);
+  assert.equal(b.calls.length, 4);
+});
+
 test('the web switch reads Host state, sends booleans and publishes relay changes', async () => {
   let enabled = false;
   let status = 'stopped';

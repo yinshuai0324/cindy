@@ -1308,6 +1308,7 @@
     "attentionCount": "Tarefas que precisam de atenção: {{count}}"
   },
   "remoteDesktop": {
+    "headlessUnavailable": "Este Host não tem um ambiente de trabalho gráfico para partilhar.",
     "windowsTitle": "Controlo do ecrã de bloqueio",
     "windowsready": "Ativado para este processo de Cindy. Reiniciar Cindy requer novamente autorização de administrador.",
     "windowsmissing": "Permitir o controlo do ecrã de bloqueio e dos pedidos de administrador. É necessária autorização de administrador.",
@@ -8626,6 +8627,7 @@
           "toastFailed": "Não foi possível pedir a atualização. Tente novamente mais tarde."
         }
       },
+      "hostPowerUnavailable": "Este Host não gere a energia do sistema. A suspensão e o reinício remotos não estão disponíveis.",
       "remotePowerControl": "Permitir suspensão e reinício remotos",
       "remotePowerControlHint": "Outros dispositivos da sua conta podem suspender ou reiniciar este computador após confirmação. O Wake-on-LAN não precisa desta opção.",
       "wol": {

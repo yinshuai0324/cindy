@@ -1278,6 +1278,7 @@
     "attentionCount": "待察之差事：{{count}}"
   },
   "remoteDesktop": {
+    "headlessUnavailable": "此 Host 无图形桌面可共享。",
     "windowsTitle": "锁屏操控",
     "windowsready": "已为此番运行之 Cindy 启用。重启 Cindy 后，须再由管理员授权。",
     "windowsmissing": "许操作锁定画面与管理员提示，须管理员授权。",
@@ -8474,6 +8475,7 @@
           "toastFailed": "未能递出更新之请，请稍后重试。"
         }
       },
+      "hostPowerUnavailable": "此 Host 不掌系统电源，故不可遥令休眠或重启。",
       "remotePowerControl": "允许远程休眠与重启",
       "remotePowerControlHint": "同账号他器经二次确认，可令此机休眠或重启。远程唤醒（WOL）无须此项。",
       "wol": {

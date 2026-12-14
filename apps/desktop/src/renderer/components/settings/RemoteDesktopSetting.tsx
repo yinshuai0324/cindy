@@ -24,9 +24,10 @@ export function RemoteDesktopSetting() {
   const changing = useRef(false);
   const refreshStatus = useRef<() => void>(undefined);
   const isWindows = window.electronAPI?.platform === 'win32';
+  const headless = '__CINDY_HOST_WEB__' in window && window.__CINDY_HOST_WEB__ === true;
   useEffect(() => {
     const api = window.electronAPI?.remoteDesktop;
-    if (!api) return;
+    if (!api || headless) return;
     let reading: number | undefined;
     const refresh = () => {
       const current = revision.current;
@@ -57,7 +58,7 @@ export function RemoteDesktopSetting() {
       refreshStatus.current = undefined;
       clearInterval(timer);
     };
-  }, []);
+  }, [headless]);
   if (!window.electronAPI?.remoteDesktop) return null;
   return (
     <section
@@ -69,7 +70,9 @@ export function RemoteDesktopSetting() {
           <p className="text-13 font-medium text-[var(--text-primary)]">
             {t('remoteDesktop.allow')}
           </p>
-          <p className="text-12 text-[var(--text-tertiary)]">{t('remoteDesktop.allowHint')}</p>
+          <p className="text-12 text-[var(--text-tertiary)]">
+            {headless ? t('remoteDesktop.headlessUnavailable') : t('remoteDesktop.allowHint')}
+          </p>
           {error && (
             <p role="alert" className="text-12 text-[var(--text-primary)]">
               {t('remoteDesktop.permissionHint')}
@@ -79,7 +82,7 @@ export function RemoteDesktopSetting() {
         <Switch
           data-setting-id={remoteControlSettings.devices.id}
           aria-label={t('remoteDesktop.allow')}
-          disabled={busy}
+          disabled={busy || headless}
           checked={enabled}
           onCheckedChange={(next) => {
             const current = ++revision.current;

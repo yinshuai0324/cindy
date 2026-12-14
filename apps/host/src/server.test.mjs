@@ -788,6 +788,40 @@ test('expired pairing codes and browser sessions cannot authorize a client', () 
   assert.equal(auth.accepts(`cindy_host_web=${session}`), false);
 });
 
+test('the paired terminal preference is separately gated and never accepts terminal commands', async t => {
+  const webAuth = createWebAuth();
+  const owner = { dataOwnerId: 'owner', ownerGeneration: 4, instanceId: 'host' };
+  const writes = [];
+  const state = { enabled: true, status: 'online', controllers: [], remoteTerminalEnabled: false };
+  const deps = { webAuth, webDeviceControl: true, isOwnerReady: () => true, instanceId: owner.instanceId,
+    readSessionOwnerStamp: () => owner, remoteControl: async action => { assert.equal(action, 'status'); return state; } };
+  const closed = await withServer(t, deps);
+  const request = await withServer(t, { ...deps, setWebRemoteTerminal: async enabled => {
+    writes.push(enabled);
+    state.remoteTerminalEnabled = enabled;
+    return state;
+  } });
+  const headers = { host: '127.0.0.1:3456', origin: 'http://127.0.0.1:3456', 'content-type': 'application/json',
+    cookie: 'cindy_host_web=' + webAuth.exchange(webAuth.pair()) };
+  const post = (body, run = request) => run('/api/device-link/control', { method: 'POST', headers, body: JSON.stringify(body) });
+  const on = { ...owner, remoteTerminalEnabled: true };
+  assert.equal((await post(on, closed)).status, 403);
+  assert.equal((await post({ ...on, instanceId: 'stale' })).status, 409);
+  assert.equal((await post({ ...on, ownerGeneration: 5 })).status, 409);
+  assert.equal((await post({ ...on, remoteTerminalEnabled: 1 })).status, 400);
+  assert.equal((await post({ ...on, enabled: true })).status, 400);
+  assert.equal((await post({ ...on, op: 'open' })).status, 400);
+  assert.equal((await post({ ...owner, remotePowerControlEnabled: true })).status, 400);
+  assert.equal((await post({ ...owner, remoteDesktopEnabled: true })).status, 400);
+  assert.deepEqual(writes, []);
+  assert.equal((await post(on)).body.remoteTerminalEnabled, true);
+  assert.equal((await post({ dataOwnerId: owner.dataOwnerId })).body.remoteTerminalEnabled, true);
+  assert.equal((await post({ ...owner, remoteTerminalEnabled: false })).body.remoteTerminalEnabled, false);
+  assert.deepEqual(writes, [true, false]);
+  webAuth.clear();
+  assert.equal((await post(on)).status, 401);
+});
+
 test('paired web controls are opt-in, same-origin and bound to a current Host and account', async t => {
   const webAuth = createWebAuth();
   const cookie = 'cindy_host_web=' + webAuth.exchange(webAuth.pair());
