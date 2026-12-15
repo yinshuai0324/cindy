@@ -4,6 +4,44 @@ set -euo pipefail
 umask 077
 
 fail() { printf 'cindy-host：%s\n' "$*" >&2; exit 1; }
+
+fetch_https() {
+  local url=$1 file=$2
+  curl --disable --proto '=https' --proto-redir '=https' -fSL --retry 3 --retry-all-errors \
+    --connect-timeout 25 --speed-time 60 --speed-limit 1024 -o "$file" "$url"
+}
+
+fetch_source() {
+  local attempt checkout archive_rev
+  local -a options=(-c fetch.fsckObjects=true -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=90)
+  for attempt in 1 2; do
+    checkout="checkout-$attempt"
+    if [[ $attempt == 2 ]]; then
+      echo 'Git 下载源码失败，2 秒后使用 HTTP/1.1 重试。' >&2
+      sleep 2
+      options+=(-c http.version=HTTP/1.1)
+    fi
+    git init -q "$checkout"
+    if git -C "$checkout" "${options[@]}" fetch --no-tags --depth=1 "$repo" "$rev"; then
+      [[ $(git -C "$checkout" rev-parse FETCH_HEAD) == "$rev" ]] || fail '仓库提交校验失败'
+      git -C "$checkout" checkout -q --detach FETCH_HEAD
+      mv "$checkout" src
+      return
+    fi
+  done
+
+  echo "Git 重试失败，正在从 GitHub 下载同一提交的源码包 ${rev}。" >&2
+  fetch_https "https://codeload.github.com/yinshuai0324/cindy/tar.gz/$rev" source.tar.gz \
+    || fail '下载源码包失败，请检查到 github.com 和 codeload.github.com 的网络连接后重试'
+  archive_rev=$(gzip -dc source.tar.gz | { git get-tar-commit-id && cat >/dev/null; }) \
+    || fail '源码包不完整或格式错误，请重新下载'
+  [[ $archive_rev == "$rev" ]] || fail '源码包提交校验失败'
+  mkdir src
+  tar -xzf source.tar.gz --strip-components=1 -C src
+}
+
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return 0; fi
+
 usage() {
   cat <<'HELP'
 Cindy Host 中国版 · Ubuntu 24.04 ARM64 / x86_64
@@ -290,19 +328,16 @@ install_dependencies() {
 
 download() {
   local url=$1 file=$2 digest=$3 algo=${4:-sha256sum}
-  curl --disable --proto '=https' --proto-redir '=https' -fsSL --retry 3 --connect-timeout 25 -o "$file" "$url"
+  fetch_https "$url" "$file"
   printf '%s  %s\n' "$digest" "$file" | "$algo" -c -
 }
 
 build_host() (
   set -euo pipefail
   cd "$stage"
-  mkdir src node pnpm
+  mkdir node pnpm
   echo "正在构建 Cindy Host 中国版 linux-$arch，首次安装需要下载源码和编译依赖。"
-  git -C src init -q
-  git -C src -c fetch.fsckObjects=true fetch --no-tags --depth=1 "$repo" "$rev"
-  [[ $(git -C src rev-parse FETCH_HEAD) == "$rev" ]] || fail '仓库提交校验失败'
-  git -C src checkout -q --detach FETCH_HEAD
+  fetch_source
   download "https://nodejs.org/dist/v22.22.3/node-v22.22.3-linux-$arch.tar.xz" node.tar.xz "$node_sha"
   tar -xJf node.tar.xz -C node --strip-components=1
   export PATH="$stage/node/bin:$PATH" GOMAXPROCS=4
