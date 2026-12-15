@@ -45,6 +45,8 @@ export PATH="$HOME/.local/bin:$PATH"
 cindy-host status
 ```
 
+安装或更新时，下载中断会自动续传。如果命令退出，重新运行 `bash install-cindy-host.sh` 或 `cindy-host update` 即可继续下载同一个包。新版本的包会单独下载。
+
 脚本会配置 systemd 用户服务 `cindy-host-cn.service`，自动查找当前用户的 `codex` 和 `claude`。AI CLI 由你自行安装和登录。稍后装好 CLI 后可执行 `cindy-host install` 重新检测。如果命令不在 PATH 中，可在安装前用 `CINDY_HOST_CODEX_BIN` 和 `CINDY_HOST_CLAUDE_BIN` 指定可执行文件的绝对路径。新终端找不到管理命令时，请将 `~/.local/bin` 加入 PATH。
 
 ### 首次配对和登录

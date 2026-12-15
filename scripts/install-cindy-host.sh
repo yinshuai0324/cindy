@@ -7,8 +7,47 @@ fail() { printf 'cindy-host：%s\n' "$*" >&2; exit 1; }
 
 fetch_https() {
   local url=$1 file=$2
-  curl --disable --proto '=https' --proto-redir '=https' -fSL --retry 3 --retry-all-errors \
+  shift 2
+  if (($# == 0)); then set -- --retry 3 --retry-all-errors; fi
+  curl --disable --proto '=https' --proto-redir '=https' -fSL "$@" \
     --connect-timeout 25 --speed-time 60 --speed-limit 1024 -o "$file" "$url"
+}
+
+fetch_package() {
+  local url=$1 partial="$base/downloads/$release_sha.part"
+  local attempt bytes delay=1 rc
+  [[ ! -L $base/downloads ]] || fail '安装包缓存目录不能是符号链接'
+  mkdir -p "$base/downloads"
+  [[ ! -L $partial && ( ! -e $partial || -f $partial ) ]] || fail '安装包缓存路径异常'
+  touch "$partial"
+  bytes=$(wc -c <"$partial")
+  if (( bytes > release_size )); then
+    : >"$partial"
+    bytes=0
+  fi
+  for ((attempt=1; attempt<=10 && bytes<release_size; attempt++)); do
+    if (( bytes > 0 )); then
+      printf '已完成 %d%%（%d / %d MiB），继续下载剩余部分。\n' \
+        "$((100 * bytes / release_size))" "$((bytes / 1048576))" "$((release_size / 1048576))" >&2
+    fi
+    rc=0
+    fetch_https "$url" "$partial" --continue-at - || rc=$?
+    if (( rc == 33 && bytes > 0 )); then
+      echo '当前网络不支持断点续传，保留已有进度并尝试完整下载。' >&2
+      fetch_https "$url" "$stage/host.tar.gz" || fail '下载失败，已保留之前的进度'
+      return
+    fi
+    bytes=$(wc -c <"$partial")
+    if (( bytes >= release_size )); then break; fi
+    if (( rc == 23 )); then fail '安装包写入失败，请检查可用空间和目录权限'; fi
+    if (( attempt < 10 )); then
+      printf '下载中断，%d 秒后重试（%d/10）。\n' "$delay" "$((attempt + 1))" >&2
+      sleep "$delay"
+      if (( delay < 16 )); then delay=$((delay * 2)); fi
+    fi
+  done
+  (( bytes == release_size )) || fail '安装包下载未完成，已保存进度。重新执行同一命令即可继续'
+  mv "$partial" "$stage/host.tar.gz"
 }
 
 usage() {
@@ -32,6 +71,7 @@ install --lan-ip 192.168.1.10 --lan-port 3458 可指定本机地址及端口。i
 本机接口仍监听 127.0.0.1，--port 默认 3456。--local-port 指定 SSH 转发端口并打印本机链接。
 兼容 --pair、--login 和 --help。Linux 不需要浏览器。
 首次安装需联网下载预编译包，并用 sudo 安装运行依赖。复用已有 codex 与 claude，不安装 AI CLI。
+下载中断时会自动续传。若退出，重新执行同一命令可继续下载相同的安装包。
 可在 install 前设置 CINDY_HOST_CODEX_BIN 和 CINDY_HOST_CLAUDE_BIN 指定绝对路径。
 HELP
 }
@@ -323,16 +363,18 @@ for release in sorted(releases, key=lambda r: r.get("published_at") or "", rever
     tag = re.fullmatch(r"host-cn-linux-([0-9a-f]{40})", release["tag_name"])
     if not tag or release["draft"] or not release["prerelease"] or not release.get("published_at"):
         continue
-    assets = {a["name"]: a.get("digest") or "" for a in release["assets"] if a["state"] == "uploaded"}
-    digests = {arch: assets.get(f"cindy-host-cn-linux-{arch}.tar.gz", "") for arch in ("arm64", "x64")}
-    if all(re.fullmatch(r"sha256:[0-9a-f]{64}", digest) for digest in digests.values()):
-        print(tag[1], digests[sys.argv[2]][7:])
+    assets = {a["name"]: a for a in release["assets"] if a["state"] == "uploaded"}
+    packages = {arch: assets.get(f"cindy-host-cn-linux-{arch}.tar.gz", {}) for arch in ("arm64", "x64")}
+    if all(re.fullmatch(r"sha256:[0-9a-f]{64}", a.get("digest") or "")
+           and type(a.get("size")) is int and 0 < a["size"] <= 2**31 for a in packages.values()):
+        selected = packages[sys.argv[2]]
+        print(tag[1], selected["digest"][7:], selected["size"])
         break
 else:
     sys.exit("还没有可用的 Linux 双架构安装包，请等待 GitHub Actions 构建成功后重试。")
 PY
   ) || fail '未能获取有效的预发布包，原服务未改动'
-  read -r rev release_sha <<<"$selected"
+  read -r rev release_sha release_size <<<"$selected"
   target="$base/releases/$rev-$arch"
 }
 
@@ -376,10 +418,10 @@ probe_release() {
 prepare_release() {
   if [[ ! -d $target ]]; then
     echo "正在下载 Cindy Host 中国版 linux-$arch 预编译包 ${rev:0:8}。"
-    fetch_https "https://github.com/yinshuai0324/cindy/releases/download/host-cn-linux-$rev/cindy-host-cn-linux-$arch.tar.gz" "$stage/host.tar.gz" \
-      || fail '安装包下载失败，请检查网络后重试。原服务未改动'
+    fetch_package "https://github.com/yinshuai0324/cindy/releases/download/host-cn-linux-$rev/cindy-host-cn-linux-$arch.tar.gz"
     unpack_release "$stage/host.tar.gz" "$release_sha" "$rev"
     mv -T "$stage/release" "$target"
+    if [[ -f $base/downloads/$release_sha.part ]]; then unlink "$base/downloads/$release_sha.part"; fi
   else
     [[ ! -L $target ]] || fail '版本目录不能是符号链接'
     check_release "$target"

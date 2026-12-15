@@ -45,6 +45,8 @@ cindy-host status
 
 The script sets up the `cindy-host-cn.service` systemd user service. Install and sign in to Codex or Claude Code separately. Run `cindy-host install` to detect them again later. If needed, set `CINDY_HOST_CODEX_BIN` and `CINDY_HOST_CLAUDE_BIN` to absolute executable paths before installation. Keep `~/.local/bin` on your PATH in new shells.
 
+Interrupted package downloads resume automatically. If the command exits, run `bash install-cindy-host.sh` or `cindy-host update` again to resume the same package. A different release starts a separate download.
+
 ### Pair a browser and sign in
 
 1. Open the printed HTTPS link on a computer or phone on the same trusted LAN. By default the host uses a private IPv4 address and port 3458. Verify the self-signed certificate against the SHA-256 fingerprint printed on the server. Keep the port off the public internet.
