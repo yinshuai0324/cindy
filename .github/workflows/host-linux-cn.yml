@@ -1,0 +1,85 @@
+name: Cindy Host Linux CN
+on:
+  push:
+    branches: [feat/host-management, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: host-linux-cn-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'yinshuai0324/cindy'
+    name: Build and start Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          - arch: x64
+            runner: ubuntu-24.04
+    env:
+      GIT_LFS_SKIP_SMUDGE: '1'
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      XDT_SKIP_AGENT_BIN_INSTALL: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test installer
+        run: |
+          bash -n scripts/install-cindy-host.sh
+          node --test scripts/__tests__/install-cindy-host.test.mjs
+      - name: Package and verify native Host
+        run: bash scripts/build-cindy-host-linux.sh "${{ matrix.arch }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: host-cn-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/packages/cindy-host-cn-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  publish:
+    if: github.ref == 'refs/heads/feat/host-management'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: host-cn-linux-*
+          path: packages
+          merge-multiple: true
+      - name: Publish both verified packages together
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        working-directory: packages
+        run: |
+          set -euo pipefail
+          tag="host-cn-linux-$GITHUB_SHA"
+          files=(cindy-host-cn-linux-arm64.tar.gz cindy-host-cn-linux-x64.tar.gz)
+          sha256sum "${files[@]}" > SHA256SUMS
+          head=$(gh api "repos/$GH_REPO/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)
+          if [[ $head != "$GITHUB_SHA" ]]; then
+            echo 'A newer revision is already being built.'
+            exit 0
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists."
+            exit 0
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease \
+            --title "Cindy Host 中国版 · Ubuntu 24.04 · ${GITHUB_SHA:0:8}" \
+            --notes "Linux ARM64 / x86_64 · $GITHUB_SHA" \
+            "${files[@]}" SHA256SUMS

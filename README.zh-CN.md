@@ -36,10 +36,10 @@ Cindy 是一个**免费、开源（Apache-2.0）的 AI Agent，电脑和手机�
 
 ## 在无桌面的 Ubuntu 上安装 Cindy Host 中国版
 
-本分支提供[原生安装脚本](scripts/install-cindy-host.sh)，适用于带 systemd 的 **Ubuntu 24.04 LTS（x86_64 或 ARM64）**。用平时运行 AI CLI 的普通用户登录 Ubuntu。首次安装需要 sudo 安装系统依赖，需要联网下载源码、Node.js 和构建依赖，并在本机编译。无需 Docker、桌面环境或服务器浏览器。
+本分支提供[原生安装脚本](scripts/install-cindy-host.sh)，适用于带 systemd 的 **Ubuntu 24.04 LTS（x86_64 或 ARM64）**。用平时运行 AI CLI 的普通用户登录 Ubuntu。首次安装需要 sudo 安装运行依赖。脚本会按 CPU 架构从 [GitHub Releases](https://github.com/yinshuai0324/cindy/releases) 下载预编译包，校验 SHA-256 和版本，无需在服务器上拉源码或编译。无需 Docker、桌面环境或服务器浏览器。
 
 ```bash
-curl -fL --retry 3 -o install-cindy-host.sh https://raw.githubusercontent.com/yinshuai0324/cindy/feat/host-management/scripts/install-cindy-host.sh
+curl -fL --retry 3 --retry-all-errors -o install-cindy-host.sh https://raw.githubusercontent.com/yinshuai0324/cindy/feat/host-management/scripts/install-cindy-host.sh &&
 bash install-cindy-host.sh
 export PATH="$HOME/.local/bin:$PATH"
 cindy-host status
@@ -64,7 +64,7 @@ ssh -N -L 3456:127.0.0.1:3456 user@ubuntu
 | 在 Ubuntu 执行 | 用途 |
 | --- | --- |
 | `cindy-host status` / `cindy-host version` | 查看运行状态、已识别的引擎和程序版本 |
-| `cindy-host update` | 从本仓库的 `feat/host-management` 分支更新并重启，建议等当前任务结束后执行 |
+| `cindy-host update` | 更新到最新通过验证的 Linux 预发布包并重启，建议等当前任务结束后执行 |
 | `cindy-host rollback` | 切回上次成功运行的程序版本，保留当前数据 |
 | `cindy-host restart` | 重启并检查服务是否就绪 |
 | `journalctl --user -u cindy-host-cn.service -n 100 --no-pager` | 查看最近的服务日志，分享前请去除隐私信息 |

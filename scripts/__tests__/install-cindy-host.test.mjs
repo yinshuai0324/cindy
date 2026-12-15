@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -8,72 +9,84 @@ import { fileURLToPath } from 'node:url';
 import { resolvePosixShell } from '../lib/posix-shell.mjs';
 
 const installer = fileURLToPath(new URL('../install-cindy-host.sh', import.meta.url));
+const rev = 'a'.repeat(40);
+const name = arch => `cindy-host-cn-linux-${arch}.tar.gz`;
+const digest = data => createHash('sha256').update(data).digest('hex');
 
-function fetchSource(t, failures, archive = 'valid') {
-  const cwd = mkdtempSync(join(tmpdir(), 'cindy-host-source-'));
+function fixture(t, arch, change = () => {}) {
+  const cwd = mkdtempSync(join(tmpdir(), 'cindy-host-release-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
-  git('init', '-q', 'origin');
-  writeFileSync(join(cwd, 'origin', 'package.json'), '{}');
-  git('-C', 'origin', 'add', 'package.json');
-  git('-C', 'origin', '-c', 'user.name=Test', '-c', 'user.email=test@example.org',
-    'commit', '-qm', 'source', '--no-gpg-sign');
-  const rev = git('-C', 'origin', 'rev-parse', 'HEAD');
-  git('-C', 'origin', 'archive', '--format=tar.gz', '--prefix=cindy/', '-o', '../source.tgz', rev);
-  const bundle = join(cwd, 'source.tgz');
-  if (archive === 'truncated') writeFileSync(bundle, readFileSync(bundle).subarray(0, -8));
+  mkdirSync(join(cwd, 'payload'));
+  for (const [file, text] of [['REVISION', rev], ['.manager', 'exit 0'], ['cindy-host', 'host']]) {
+    writeFileSync(join(cwd, 'payload', file), text);
+  }
+  execFileSync('tar', ['-czf', 'package.tar.gz', '-C', 'payload', '.'], { cwd });
+  const hash = digest(readFileSync(join(cwd, 'package.tar.gz')));
+  const release = {
+    tag_name: `host-cn-linux-${rev}`, draft: false, prerelease: true,
+    published_at: '2026-12-15T01:00:00Z',
+    assets: ['arm64', 'x64'].map(cpu => ({
+      name: name(cpu), state: 'uploaded', digest: `sha256:${arch === cpu ? hash : '0'.repeat(64)}`,
+    })),
+  };
+  const releases = [release];
+  change(releases);
+  writeFileSync(join(cwd, 'list.json'), JSON.stringify(releases));
   const result = spawnSync(resolvePosixShell('bash'), ['-euc', `
     source "$1"
-    rev=$2
-    remaining=$3
-    repo="$PWD/origin"
-    sleep() { :; }
-    git() {
-      if [[ " $* " == *" fetch "* ]]; then
-        echo "$*" >>attempts
-        if (( remaining > 0 )); then
-          remaining=$((remaining - 1))
-          echo 'fatal: early EOF' >&2
-          return 128
-        fi
-      fi
-      command git "$@"
+    arch=$2
+    base=$PWD
+    stage=$PWD
+    mkdir releases
+    if [[ $OSTYPE == darwin* ]]; then
+      mv() { [[ $1 == -T ]] && shift; command mv "$@"; }
+    fi
+    fetch_https() {
+      echo "$1" >>urls
+      case "$1" in
+        https://api.github.com/repos/yinshuai0324/cindy/releases*) cp list.json "$2" ;;
+        https://github.com/yinshuai0324/cindy/releases/download/*) cp package.tar.gz "$2" ;;
+        *) exit 42 ;;
+      esac
     }
-    curl() {
-      printf '%s\\n' "$@" >download
-      while [[ $1 != -o ]]; do shift; done
-      cp source.tgz "$2"
-    }
-    fetch_source
-  `, 'bash', installer, archive === 'wrong' ? 'a'.repeat(40) : rev, String(failures)],
-  { cwd, encoding: 'utf8' });
-  const read = name => readFileSync(join(cwd, name), 'utf8').trim();
-  return { ...result, rev, read, exists: name => existsSync(join(cwd, name)) };
+    check_release() { test -f "$1/cindy-host"; }
+    latest
+    prepare_release
+  `, 'bash', installer, arch], { cwd, encoding: 'utf8' });
+  return { ...result, urls: readFileSync(join(cwd, 'urls'), 'utf8').trim().split('\n'),
+    installed: existsSync(join(cwd, 'releases', `${rev}-${arch}`, '.manager')) };
 }
 
-test('a failed Git transfer retries with HTTP/1.1 and checks out the pinned commit', t => {
-  const result = fetchSource(t, 1);
-  assert.equal(result.status, 0, result.stderr);
-  const attempts = result.read('attempts').split('\n');
-  assert.equal(attempts.length, 2);
-  assert.match(attempts[1], /http.version=HTTP\/1\.1/);
-  assert.equal(result.read('src/.git/HEAD'), result.rev);
-  assert.equal(result.exists('download'), false);
-});
-
-test('repeated Git failures use the same revision from GitHub without a partial checkout', t => {
-  const result = fetchSource(t, 2);
-  assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.read('download').split('\n').includes(`https://codeload.github.com/yinshuai0324/cindy/tar.gz/${result.rev}`));
-  assert.equal(result.read('src/package.json'), '{}');
-  assert.equal(result.exists('src/.git'), false);
-});
-
-for (const archive of ['wrong', 'truncated']) {
-  test(`rejects a ${archive} archive before building`, t => {
-    const result = fetchSource(t, 2, archive);
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /源码包/);
-    assert.equal(result.exists('src/package.json'), false);
+for (const arch of ['arm64', 'x64']) {
+  test(`installs the last complete Linux ${arch} release while the next build is pending`, t => {
+    const result = fixture(t, arch, releases => {
+      const next = { ...releases[0], published_at: '2026-12-16T01:00:00Z', tag_name: `host-cn-linux-${'b'.repeat(40)}` };
+      releases.push({ ...next, draft: true }, { ...next, assets: next.assets.slice(0, 1) }, { ...next, tag_name: 'desktop' });
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.installed, true);
+    assert.equal(result.urls.length, 2);
+    assert.equal(result.urls[1], `https://github.com/yinshuai0324/cindy/releases/download/host-cn-linux-${rev}/${name(arch)}`);
   });
 }
+
+test('missing builds stop before downloading any source or package', t => {
+  const result = fixture(t, 'x64', releases => releases.pop());
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /GitHub Actions/);
+  assert.equal(result.urls.length, 1);
+});
+
+test('rejects a corrupted archive before extraction', t => {
+  const result = fixture(t, 'arm64', ([release]) => { release.assets[0].digest = `sha256:${'0'.repeat(64)}`; });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /SHA-256/);
+  assert.equal(result.installed, false);
+});
+
+test('rejects a valid archive from the wrong commit', t => {
+  const result = fixture(t, 'arm64', ([release]) => { release.tag_name = `host-cn-linux-${'b'.repeat(40)}`; });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /提交号不匹配/);
+  assert.equal(result.installed, false);
+});

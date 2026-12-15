@@ -11,37 +11,6 @@ fetch_https() {
     --connect-timeout 25 --speed-time 60 --speed-limit 1024 -o "$file" "$url"
 }
 
-fetch_source() {
-  local attempt checkout archive_rev
-  local -a options=(-c fetch.fsckObjects=true -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=90)
-  for attempt in 1 2; do
-    checkout="checkout-$attempt"
-    if [[ $attempt == 2 ]]; then
-      echo 'Git 下载源码失败，2 秒后使用 HTTP/1.1 重试。' >&2
-      sleep 2
-      options+=(-c http.version=HTTP/1.1)
-    fi
-    git init -q "$checkout"
-    if git -C "$checkout" "${options[@]}" fetch --no-tags --depth=1 "$repo" "$rev"; then
-      [[ $(git -C "$checkout" rev-parse FETCH_HEAD) == "$rev" ]] || fail '仓库提交校验失败'
-      git -C "$checkout" checkout -q --detach FETCH_HEAD
-      mv "$checkout" src
-      return
-    fi
-  done
-
-  echo "Git 重试失败，正在从 GitHub 下载同一提交的源码包 ${rev}。" >&2
-  fetch_https "https://codeload.github.com/yinshuai0324/cindy/tar.gz/$rev" source.tar.gz \
-    || fail '下载源码包失败，请检查到 github.com 和 codeload.github.com 的网络连接后重试'
-  archive_rev=$(gzip -dc source.tar.gz | { git get-tar-commit-id && cat >/dev/null; }) \
-    || fail '源码包不完整或格式错误，请重新下载'
-  [[ $archive_rev == "$rev" ]] || fail '源码包提交校验失败'
-  mkdir src
-  tar -xzf source.tar.gz --strip-components=1 -C src
-}
-
-if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return 0; fi
-
 usage() {
   cat <<'HELP'
 Cindy Host 中国版 · Ubuntu 24.04 ARM64 / x86_64
@@ -49,7 +18,7 @@ Cindy Host 中国版 · Ubuntu 24.04 ARM64 / x86_64
 管理命令为 cindy-host <命令> [选项]
 
   install     安装或修复用户服务，并打印一次性配对链接
-  update      更新到 yinshuai0324/cindy 的 feat/host-management 分支最新提交
+  update      下载最新通过验证的 Linux 中国版预发布包
   rollback    切回上次成功运行的程序版本，保留当前数据
   version     查看使用中的版本与可回退版本
   status      检查服务、登录状态和可用引擎，支持 --json
@@ -62,72 +31,10 @@ install 默认通过私有 IPv4 提供局域网 HTTPS 网页，首次访问请�
 install --lan-ip 192.168.1.10 --lan-port 3458 可指定本机地址及端口。install --local-only 关闭局域网。
 本机接口仍监听 127.0.0.1，--port 默认 3456。--local-port 指定 SSH 转发端口并打印本机链接。
 兼容 --pair、--login 和 --help。Linux 不需要浏览器。
-首次构建需要网络和 sudo。复用已有 codex 与 claude，不安装 AI CLI。
+首次安装需联网下载预编译包，并用 sudo 安装运行依赖。复用已有 codex 与 claude，不安装 AI CLI。
 可在 install 前设置 CINDY_HOST_CODEX_BIN 和 CINDY_HOST_CLAUDE_BIN 指定绝对路径。
 HELP
 }
-
-base="$HOME/.local/share/cindy-host-cn"
-unit=cindy-host-cn.service
-unit_file="$HOME/.config/systemd/user/$unit"
-manager="$base/manage"
-command_file="$HOME/.local/bin/cindy-host"
-profile="$base/profile"
-if [[ -f $base/system-profile ]]; then profile="$HOME/.local/share/cindy-cn"; fi
-repo=https://github.com/yinshuai0324/cindy.git
-branch=feat/host-management
-mode=install
-port=
-local_port=
-selected_lan_port=
-selected_lan_ip=
-local_link=0
-json=0
-if [[ $# == 0 && ( ${0##*/} == cindy-host || $0 == "$manager" ) ]]; then usage; exit 0; fi
-case "${1:-}" in
-  --help|-h|help) usage; exit 0 ;;
-  install|update|rollback|version|status|restart|pair|login|uninstall|--serve|--pair|--login)
-    mode=${1#--}; shift ;;
-  --version|-v) mode=version; shift ;;
-  ''|--port|--local-port|--lan-ip|--lan-port|--local-only) ;;
-  *) fail '未知命令，请查看 cindy-host help' ;;
-esac
-valid_port() { [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && (( $1 >= 1024 && $1 <= 65535 )); }
-while (($#)); do
-  case "$mode:$1" in
-    install:--local-only) selected_lan_port=0 ;;
-    install:--lan-ip)
-      [[ ${2:-} =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || fail '请指定本机私有 IPv4 地址'
-      selected_lan_ip=$2; shift ;;
-    install:--lan-port)
-      valid_port "${2:-}" || fail 'HTTPS 端口应为 1024 到 65535 的整数'
-      selected_lan_port=$2; shift ;;
-    install:--port|install:--local-port|pair:--local-port|login:--local-port)
-      valid_port "${2:-}" || fail '端口应为 1024 到 65535 的整数'
-      if [[ $1 == --port ]]; then port=$2; else local_port=$2; local_link=1; fi
-      shift ;;
-    status:--json) json=1 ;;
-    *) fail '命令参数不正确，请查看 cindy-host help' ;;
-  esac
-  shift
-done
-[[ $(uname -s) == Linux && -d /run/systemd/system ]] || fail '请在使用 systemd 的 Ubuntu 内执行'
-((EUID != 0)) || fail '请用平时运行 AI CLI 的普通用户执行，安装依赖时会自动调用 sudo'
-export XDG_RUNTIME_DIR="/run/user/$UID"
-run="$XDG_RUNTIME_DIR/cindy-host-cn"
-export GIT_LFS_SKIP_SMUDGE=1 GIT_TERMINAL_PROMPT=0
-
-case "$(uname -m)" in
-  x86_64)
-    arch=x64
-    node_sha=2e5d13569282d016861fae7c8f935e741693c269101a5bebcf761a5376d1f99f
-    vec_sha=5923730861b86c707cca5602b5f91092f9e52a46706dbc6e269fd4bb9c4498e8 ;;
-  aarch64)
-    arch=arm64
-    node_sha=1c4a9933a5e45bc88f54f70b5f91232c127ec49f1a5989d23fb85824c7adf9b7
-    vec_sha=0b84cbd06418ca3040827deddd650539be05be0f657952426b926c8606217437 ;;
-  *) echo '仅支持 x86_64 或 ARM64。' >&2; exit 1 ;;
-esac
 
 load_config() {
   [[ -f $base/settings ]] || fail '当前用户尚未安装，请先执行 cindy-host install'
@@ -316,7 +223,7 @@ PY
 }
 
 install_dependencies() {
-  local packages=(iproute2 ca-certificates curl xz-utils git build-essential python3 unzip ripgrep dbus-user-session dbus-daemon gnome-keyring libsecret-tools openssl
+  local packages=(iproute2 ca-certificates curl git python3 unzip ripgrep dbus-user-session dbus-daemon gnome-keyring libsecret-tools openssl
     libnss3 libasound2t64 libgbm1 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcups2t64 libxkbcommon0 libxcomposite1
     libxdamage1 libxfixes3 libxrandr2 libpango-1.0-0 libcairo2 libxshmfence1 fonts-noto-cjk)
   if ! dpkg-query -W -f='${db:Status-Status}\n' "${packages[@]}" 2>/dev/null | awk '$0 != "installed" {bad=1} END{exit bad}'; then
@@ -325,51 +232,6 @@ install_dependencies() {
     sudo env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -y --no-install-recommends install "${packages[@]}"
   fi
 }
-
-download() {
-  local url=$1 file=$2 digest=$3 algo=${4:-sha256sum}
-  fetch_https "$url" "$file"
-  printf '%s  %s\n' "$digest" "$file" | "$algo" -c -
-}
-
-build_host() (
-  set -euo pipefail
-  cd "$stage"
-  mkdir node pnpm
-  echo "正在构建 Cindy Host 中国版 linux-$arch，首次安装需要下载源码和编译依赖。"
-  fetch_source
-  download "https://nodejs.org/dist/v22.22.3/node-v22.22.3-linux-$arch.tar.xz" node.tar.xz "$node_sha"
-  tar -xJf node.tar.xz -C node --strip-components=1
-  export PATH="$stage/node/bin:$PATH" GOMAXPROCS=4
-  download https://registry.npmjs.org/pnpm/-/pnpm-11.28.9.tgz pnpm.tgz 35421cea2720eca3f5ad722b67e8ef18f4d3cd4745ed2fcfeb0dc288d4e9437fad3870d91ee6e83f268f0f6f7e0f62723317b19617bb45ee4333172ef51159f8 sha512sum
-  tar -xzf pnpm.tgz -C pnpm --strip-components=1
-  cd src
-  local vec="apps/desktop/native/sqlite-vec/linux-$arch/vec0.so"
-  grep -qx "oid sha256:$vec_sha" "$vec" || fail 'sqlite-vec 版本已变化，请更新安装脚本'
-  download "https://media.githubusercontent.com/media/makecindy/cindy/182f493f7b49d06a341d620ea713c101ca934a8f/$vec" "$vec" "$vec_sha"
-  sed -i '/^supportedArchitectures:/,/^overrides:/{ /^overrides:/!d; }' pnpm-workspace.yaml
-  node "$stage/pnpm/bin/pnpm.mjs" --filter cindy --filter desktop --filter @cindy/host --filter './packages/*' install --frozen-lockfile --ignore-scripts --reporter=append-only
-  for optional in node_modules/@anthropic-ai/claude-agent-sdk-*; do
-    if [[ -d $optional ]]; then mv "$optional" "$stage/"; fi
-  done
-  for name in better-sqlite3 node-pty; do
-    (cd "node_modules/$name"; node ../node-gyp/bin/node-gyp.js rebuild --nodedir="$stage/node" --jobs=4)
-  done
-  mkdir -p "apps/ripgrep-bin/linux-$arch"
-  cp /usr/bin/rg "apps/ripgrep-bin/linux-$arch/rg"
-  export PLAYWRIGHT_BROWSERS_PATH="$stage/pw"
-  node node_modules/playwright-core/cli.js install --no-shell chromium
-  node --input-type=module <<'JS'
-import { execFileSync } from 'node:child_process';
-import { desktopClientBuildEnv } from './scripts/shared/client-endpoint-build-env.mjs';
-const env = { ...process.env, NODE_ENV: 'production', NODE_OPTIONS: '--max-old-space-size=8192',
-  ELECTRON_FORGE_PLATFORM: 'linux', ...desktopClientBuildEnv({allowEnvOverride: false, authRegion: 'cn'}) };
-execFileSync(process.execPath, ['../../node_modules/vite/bin/vite.js','build','--config','vite.renderer.config.ts','--logLevel','warn'],
-  {cwd:'apps/desktop', env, stdio:'inherit'});
-JS
-  cd apps/host
-  NODE_ENV=production node scripts/build.mjs --region cn --harnesses ripgrep-bin --output "$stage/release"
-)
 
 select_cli() {
   local name=$1 setting=$2 binary
@@ -401,11 +263,12 @@ write_settings() {
 check_release() (
   cd "$1"
   [[ -x cindy-host && -x bin/node ]] || fail 'Host 安装包不完整'
-  bin/node <<'JS'
+  bin/node - "$arch" <<'JS'
 const fs = require('node:fs'), crypto = require('node:crypto'), assert = require('node:assert/strict');
 const m = require('./release.json');
 assert.equal(m.region, 'cn');
 assert.equal(m.arch, process.arch);
+assert.equal(m.arch, process.argv[2]);
 assert.equal(m.platform, 'linux');
 assert.deepEqual(m.harnesses, ['ripgrep-bin']);
 for (const [file, digest] of Object.entries(require('./SHA256SUMS.json'))) {
@@ -439,7 +302,7 @@ versions() {
       printf '%s版本  无\n' "$label"
     fi
   done
-  printf '更新分支  yinshuai0324/cindy · %s\n' "$branch"
+  printf '更新来源  yinshuai0324/cindy · Linux 中国版预发布包\n'
 }
 
 require_install() {
@@ -449,11 +312,38 @@ require_install() {
 }
 
 latest() {
-  local ref
-  ref=$(git ls-remote --exit-code "$repo" "refs/heads/$branch") || fail '无法获取更新分支，未改动服务'
-  rev=${ref%%[[:space:]]*}
-  [[ $rev =~ ^[0-9a-f]{40}$ ]] || fail '远程版本号无效'
+  local selected
+  fetch_https 'https://api.github.com/repos/yinshuai0324/cindy/releases?per_page=100' "$stage/releases.json" \
+    || fail '无法查询 GitHub Releases，请检查网络或稍后重试。原服务未改动'
+  selected=$(python3 - "$stage/releases.json" "$arch" <<'PY'
+import json, re, sys
+with open(sys.argv[1]) as file:
+    releases = json.load(file)
+for release in sorted(releases, key=lambda r: r.get("published_at") or "", reverse=True):
+    tag = re.fullmatch(r"host-cn-linux-([0-9a-f]{40})", release["tag_name"])
+    if not tag or release["draft"] or not release["prerelease"] or not release.get("published_at"):
+        continue
+    assets = {a["name"]: a.get("digest") or "" for a in release["assets"] if a["state"] == "uploaded"}
+    digests = {arch: assets.get(f"cindy-host-cn-linux-{arch}.tar.gz", "") for arch in ("arm64", "x64")}
+    if all(re.fullmatch(r"sha256:[0-9a-f]{64}", digest) for digest in digests.values()):
+        print(tag[1], digests[sys.argv[2]][7:])
+        break
+else:
+    sys.exit("还没有可用的 Linux 双架构安装包，请等待 GitHub Actions 构建成功后重试。")
+PY
+  ) || fail '未能获取有效的预发布包，原服务未改动'
+  read -r rev release_sha <<<"$selected"
   target="$base/releases/$rev-$arch"
+}
+
+unpack_release() {
+  local archive=$1 digest=$2 revision=$3
+  printf '%s  %s\n' "$digest" "$archive" | sha256sum -c - || fail '安装包 SHA-256 校验失败'
+  mkdir "$stage/release"
+  tar -xzf "$archive" --no-same-owner --no-same-permissions -C "$stage/release"
+  [[ $(cat "$stage/release/REVISION") == "$revision" ]] || fail '安装包提交号不匹配'
+  bash -n "$stage/release/.manager"
+  check_release "$stage/release"
 }
 
 probe_host() {
@@ -485,10 +375,10 @@ probe_release() {
 
 prepare_release() {
   if [[ ! -d $target ]]; then
-    build_host
-    check_release "$stage/release"
-    bash -n "$stage/src/scripts/install-cindy-host.sh"
-    install -m 700 "$stage/src/scripts/install-cindy-host.sh" "$stage/release/.manager"
+    echo "正在下载 Cindy Host 中国版 linux-$arch 预编译包 ${rev:0:8}。"
+    fetch_https "https://github.com/yinshuai0324/cindy/releases/download/host-cn-linux-$rev/cindy-host-cn-linux-$arch.tar.gz" "$stage/host.tar.gz" \
+      || fail '安装包下载失败，请检查网络后重试。原服务未改动'
+    unpack_release "$stage/host.tar.gz" "$release_sha" "$rev"
     mv -T "$stage/release" "$target"
   else
     [[ ! -L $target ]] || fail '版本目录不能是符号链接'
@@ -536,14 +426,6 @@ NoNewPrivileges=yes
 WantedBy=default.target
 UNIT
 }
-
-switching=0
-was_active=0
-was_enabled=0
-old=
-target=
-stage=
-declare -a files=("$base/current" "$base/previous" "$base/settings" "$manager" "$unit_file" "$command_file")
 
 cleanup() {
   local rc=$? file i
@@ -710,6 +592,69 @@ uninstall_service() {
   done
   printf '服务已卸载。账号目录 %s、配置、密钥环和项目均已保留。运行 cindy-host install 可重新安装。\n' "$profile"
 }
+
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return 0; fi
+
+base="$HOME/.local/share/cindy-host-cn"
+unit=cindy-host-cn.service
+unit_file="$HOME/.config/systemd/user/$unit"
+manager="$base/manage"
+command_file="$HOME/.local/bin/cindy-host"
+profile="$base/profile"
+if [[ -f $base/system-profile ]]; then profile="$HOME/.local/share/cindy-cn"; fi
+mode=install
+port=
+local_port=
+selected_lan_port=
+selected_lan_ip=
+local_link=0
+json=0
+if [[ $# == 0 && ( ${0##*/} == cindy-host || $0 == "$manager" ) ]]; then usage; exit 0; fi
+case "${1:-}" in
+  --help|-h|help) usage; exit 0 ;;
+  install|update|rollback|version|status|restart|pair|login|uninstall|--serve|--pair|--login)
+    mode=${1#--}; shift ;;
+  --version|-v) mode=version; shift ;;
+  ''|--port|--local-port|--lan-ip|--lan-port|--local-only) ;;
+  *) fail '未知命令，请查看 cindy-host help' ;;
+esac
+valid_port() { [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && (( $1 >= 1024 && $1 <= 65535 )); }
+while (($#)); do
+  case "$mode:$1" in
+    install:--local-only) selected_lan_port=0 ;;
+    install:--lan-ip)
+      [[ ${2:-} =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || fail '请指定本机私有 IPv4 地址'
+      selected_lan_ip=$2; shift ;;
+    install:--lan-port)
+      valid_port "${2:-}" || fail 'HTTPS 端口应为 1024 到 65535 的整数'
+      selected_lan_port=$2; shift ;;
+    install:--port|install:--local-port|pair:--local-port|login:--local-port)
+      valid_port "${2:-}" || fail '端口应为 1024 到 65535 的整数'
+      if [[ $1 == --port ]]; then port=$2; else local_port=$2; local_link=1; fi
+      shift ;;
+    status:--json) json=1 ;;
+    *) fail '命令参数不正确，请查看 cindy-host help' ;;
+  esac
+  shift
+done
+[[ $(uname -s) == Linux && -d /run/systemd/system ]] || fail '请在使用 systemd 的 Ubuntu 内执行'
+((EUID != 0)) || fail '请用平时运行 AI CLI 的普通用户执行，安装依赖时会自动调用 sudo'
+export XDG_RUNTIME_DIR="/run/user/$UID"
+run="$XDG_RUNTIME_DIR/cindy-host-cn"
+
+case "$(uname -m)" in
+  x86_64) arch=x64 ;;
+  aarch64) arch=arm64 ;;
+  *) fail '仅支持 x86_64 或 ARM64' ;;
+esac
+
+switching=0
+was_active=0
+was_enabled=0
+old=
+target=
+stage=
+declare -a files=("$base/current" "$base/previous" "$base/settings" "$manager" "$unit_file" "$command_file")
 
 case "$mode" in
   serve) serve ;;

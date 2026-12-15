@@ -34,10 +34,10 @@ worktrees, follows pull requests, takes tasks from chat apps and runs automation
 
 ## Install the China edition of Cindy Host on headless Ubuntu
 
-This fork includes a [native installer](scripts/install-cindy-host.sh) for **Ubuntu 24.04 LTS with systemd, x86_64 or ARM64**. Sign in as the regular user who runs your AI tools. The initial source build needs sudo for system packages and internet access for the source, Node.js and build dependencies. No Docker, desktop or browser is required on the server.
+This fork includes a [native installer](scripts/install-cindy-host.sh) for **Ubuntu 24.04 LTS with systemd, x86_64 or ARM64**. Sign in as the regular user who runs your AI tools. The installer uses sudo for system dependencies and downloads a prebuilt package for your CPU from [GitHub Releases](https://github.com/yinshuai0324/cindy/releases). It verifies the SHA-256 digest and revision, with no local checkout or compilation. No Docker, desktop or browser is required on the server.
 
 ```bash
-curl -fL --retry 3 -o install-cindy-host.sh https://raw.githubusercontent.com/yinshuai0324/cindy/feat/host-management/scripts/install-cindy-host.sh
+curl -fL --retry 3 --retry-all-errors -o install-cindy-host.sh https://raw.githubusercontent.com/yinshuai0324/cindy/feat/host-management/scripts/install-cindy-host.sh &&
 bash install-cindy-host.sh
 export PATH="$HOME/.local/bin:$PATH"
 cindy-host status
@@ -62,7 +62,7 @@ ssh -N -L 3456:127.0.0.1:3456 user@ubuntu
 | Run on Ubuntu | Purpose |
 | --- | --- |
 | `cindy-host status` / `cindy-host version` | Check health, detected engines and installed versions |
-| `cindy-host update` | Update from this fork’s `feat/host-management` branch and restart after your tasks finish |
+| `cindy-host update` | Install the latest verified Linux prerelease and restart after your tasks finish |
 | `cindy-host rollback` | Restore the previous working program version while keeping current data |
 | `cindy-host restart` | Restart and check readiness |
 | `journalctl --user -u cindy-host-cn.service -n 100 --no-pager` | View recent logs locally. Redact private data before sharing |
