@@ -55,31 +55,36 @@ export const CINDY_MEDIA_RESULT_FIELDS = {
   },
 } as const satisfies HostIpcResultFields;
 
-export function cindyMediaIpcBindings(deps: CindyMediaDeps): Record<string, HostIpcBinding> {
+type MediaReadContext = Pick<HostIpcHandlerContext, 'owner' | 'signal'>;
+
+export function createHostMediaReaders(deps: CindyMediaDeps) {
   const isOwnerCurrent = deps.isOwnerCurrent ?? (stamp => {
     const current = getActiveDataOwnerPushStamp();
     return stamp.dataOwnerId === current.dataOwnerId && stamp.ownerGeneration === current.ownerGeneration;
   });
   const isOwnerBoundaryPending = deps.isOwnerBoundaryPending ?? isAppSessionBoundaryPending;
 
-  return {
+  const stats = (ctx: MediaReadContext) => withOwnerMediaRead(ctx, (db, ownerId) => {
+    const profileDir = deps.getUserDataDir();
+    return readStorageStats({
+      db,
+      legacyRootDir: legacyMediaRoot(profileDir),
+      getLegacyImagesDirStats: () => getProfileFixedDirectoryStats(profileDir, legacyImageCacheRoot(profileDir)),
+      getChatAttachmentsDirStats: () => getProfileFixedDirectoryStats(profileDir, chatAttachmentOwnerCacheRoot(profileDir, ownerId)),
+    });
+  });
+  const bindings: Record<string, HostIpcBinding> = {
     'image-cache:read-base64': ([input], ctx) => withOwnerMediaRead(ctx, (db, _owner, check) =>
       readOwnerCachedImage(db, deps.getUserDataDir(), (input as { url: string }).url, check)),
-    'cindy-media:storage-stats': (_args, ctx) => withOwnerMediaRead(ctx, (db, ownerId) => {
-      const profileDir = deps.getUserDataDir();
-      return readStorageStats({
-        db,
-        legacyRootDir: legacyMediaRoot(profileDir),
-        getLegacyImagesDirStats: () => getProfileFixedDirectoryStats(profileDir, legacyImageCacheRoot(profileDir)),
-        getChatAttachmentsDirStats: () => getProfileFixedDirectoryStats(profileDir, chatAttachmentOwnerCacheRoot(profileDir, ownerId)),
-      });
-    }),
+    'cindy-media:storage-stats': (_args, ctx) => stats(ctx),
     'cindy-media:storage-reconcile': (_args, ctx) => withOwnerMediaRead(ctx, (db, ownerId) =>
       reconcileHostMedia(deps.getUserDataDir(), ownerId, db)),
   };
 
+  return { bindings, stats };
+
   async function withOwnerMediaRead<T>(
-    ctx: HostIpcHandlerContext,
+    ctx: MediaReadContext,
     read: (db: LedgerDb, ownerId: string, check: () => void) => Promise<T>,
   ): Promise<T> {
     const { dataOwnerId } = ctx.owner;
@@ -108,4 +113,8 @@ export function cindyMediaIpcBindings(deps: CindyMediaDeps): Record<string, Host
       }
     }
   }
+}
+
+export function cindyMediaIpcBindings(deps: CindyMediaDeps): Record<string, HostIpcBinding> {
+  return createHostMediaReaders(deps).bindings;
 }

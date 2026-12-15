@@ -7,6 +7,7 @@ import {
 import { createCreditUsageRateLimitFetch } from '../../../desktop/src/main/model-access/creditUsageRateLimit.js';
 import { RequestNotSentError, ServerApiError } from '../../../desktop/src/main/serverApiClient.js';
 import { createIpcError } from '../../../desktop/src/shared/ipc-errors.js';
+import type { BillingCurrentSubscription } from '../../../desktop/src/shared/billing.js';
 import { captureHostTaskWriteAdmission, type HostTaskWriteAdmissionDeps } from '../agent/provisional-session-commit.js';
 import type { createHostServerApi } from '../server-api.js';
 import type { HostIpcBinding, HostIpcHandlerContext } from './index.js';
@@ -22,7 +23,9 @@ export interface HostBillingPorts extends HostTaskWriteAdmissionDeps {
   readonly now: () => number;
 }
 
-export function billingIpcBindings(ports: HostBillingPorts | undefined): Record<string, HostIpcBinding> {
+type BillingContext = Pick<HostIpcHandlerContext, 'owner' | 'signal'>;
+
+function createBillingBinder(ports: HostBillingPorts | undefined) {
   const paymentHistoryFallbacks = new Map<string, number>();
   const limited = ports && createCreditUsageRateLimitFetch(ports.request, () => {
     if (ports.isOwnerBoundaryPending()) return null;
@@ -30,8 +33,8 @@ export function billingIpcBindings(ports: HostBillingPorts | undefined): Record<
     return stamp.dataOwnerId ? { owner: stamp.dataOwnerId, generation: stamp.ownerGeneration } : null;
   });
 
-  function bind(channel: HostBillingChannel, write: boolean): HostIpcBinding {
-    return async ([payload], ctx: HostIpcHandlerContext) => {
+  return function bind(channel: HostBillingChannel, write: boolean) {
+    return async ([payload]: readonly unknown[], ctx: BillingContext) => {
       if (!ports || !limited) throw createIpcError('UNSUPPORTED_CAPABILITY', 'Billing is unavailable on this Host');
       const beforeDispatch = write ? captureHostTaskWriteAdmission(ports, ctx) : undefined;
       if (!ctx.owner.dataOwnerId || !ports.token()) {
@@ -77,8 +80,32 @@ export function billingIpcBindings(ports: HostBillingPorts | undefined): Record<
         throw error;
       }
     };
-  }
+  };
+}
 
+export function billingIpcBindings(ports: HostBillingPorts | undefined): Record<string, HostIpcBinding> {
+  const bind = createBillingBinder(ports);
   return Object.fromEntries((HOST_IPC_FAMILIES.billing ?? [])
     .map(entry => [entry.channel, bind(entry.channel as HostBillingChannel, entry.access === 'write')]));
+}
+
+export function createWebBillingReads(ports: HostBillingPorts | undefined) {
+  const bind = createBillingBinder(ports);
+  const read = (channel: 'billing:get-catalog' | 'billing:get-balance' | 'billing:get-credit-usage' | 'billing:get-current-subscription') => {
+    const handler = bind(channel, false);
+    return (ctx: BillingContext) => handler([], ctx);
+  };
+  const subscription = read('billing:get-current-subscription');
+  return {
+    catalog: read('billing:get-catalog'),
+    balance: read('billing:get-balance'),
+    usage: read('billing:get-credit-usage'),
+    async subscription(ctx: BillingContext) {
+      const { subscription: plan } = await subscription(ctx) as BillingCurrentSubscription;
+      return { subscription: plan && {
+        status: plan.status, provider: plan.provider, effectivePlan: plan.effectivePlan,
+        cancelAtPeriodEnd: plan.cancelAtPeriodEnd,
+      } };
+    },
+  };
 }

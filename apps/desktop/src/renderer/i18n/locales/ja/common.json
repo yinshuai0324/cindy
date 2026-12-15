@@ -1278,6 +1278,7 @@
     "attentionCount": "対応が必要なタスク：{{count}}"
   },
   "remoteDesktop": {
+    "headlessUnavailable": "この Host には共有できるグラフィカルデスクトップがありません。",
     "windowsTitle": "ロック画面の操作",
     "windowsready": "現在の Cindy で有効です。Cindy を再起動すると管理者の再承認が必要です。",
     "windowsmissing": "ロック画面と管理者の確認画面を操作するには管理者の承認が必要です。",
@@ -2094,6 +2095,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "この操作には Cindy デスクトップアプリを使用してください。",
+    "browserReadOnly": "ブラウザーでは閲覧のみ可能です。変更には Cindy デスクトップアプリを使用してください。",
+    "browserLogs": "Ubuntu の端末で次のコマンドを実行すると、サービスのログが表示されます。",
     "newChatDefaults": {
       "followLast": "前回の選択を使う",
       "title": "新しいタスクのデフォルト権限"
@@ -3325,6 +3329,7 @@
         "databaseSectionTitle": "データベース",
         "overviewTitle": "ローカルストレージ",
         "overviewDescription": "データベースとメディアキャッシュはこのコンピューターに保存されます。Cindy は履歴を自動削除しません。",
+        "browserHint": "ホストのストレージ使用量とフォルダーを確認できます。ブラウザーからファイルを削除したり、フォルダーを変更したりすることはできません。",
         "locationsSectionTitle": "保存先",
         "locationsSectionHint": "変更は以降に新規作成される項目にのみ適用されます",
         "databaseThresholdStatus": "データベースは通知しきい値（{{threshold}} G）の {{percent}}% です",
@@ -3512,6 +3517,7 @@
     "voiceInput": {
       "title": "音声",
       "description": "グローバル音声会話、共通認識機能（マイク、言語、声紋、辞書）、音声入力の設定を行います。",
+      "browserHint": "ここではホストの音声設定、辞書、認識履歴を確認できます。マイクの使用、音声会話、設定の変更には、Cindy デスクトップ版の「設定 → 音声」を開いてください。",
       "saveFailed": "音声入力設定の保存に失敗しました：{{message}}",
       "sections": {
         "serviceSource": "サービスソース",
@@ -3764,6 +3770,7 @@
             }
           },
           "editAriaLabel": "辞書エントリを編集",
+          "noSearchResults": "一致する単語はありません。",
           "emptyAll": "辞書エントリはまだありません。",
           "emptyManual": "手動で追加した語はまだありません。",
           "emptyAutomatic": "自動追加された語はまだありません。",
@@ -8474,6 +8481,7 @@
           "toastFailed": "更新をリクエストできませんでした。しばらくしてから再試行してください。"
         }
       },
+      "hostPowerUnavailable": "この Host では電源管理ができないため、リモートでのスリープと再起動は利用できません。",
       "remotePowerControl": "リモートスリープと再起動を許可",
       "remotePowerControlHint": "同じアカウントの他のデバイスから、確認のうえこのコンピューターをスリープ・再起動できます。Wake-on-LAN にはこの設定は不要です。",
       "wol": {
@@ -24752,6 +24760,8 @@
     "sidebar": "残高とプラン",
     "settings": {
       "title": "使用量と請求",
+      "browserHint": "ここではプランと残高を確認できます。プランを購入・管理するには、同じアカウントで Cindy デスクトップ版にログインし、「設定 → モデルプロバイダー」を開いてください。",
+      "openDesktop": "Cindy デスクトップ版を開く",
       "supportHint": "お困りの際は、{{email}} までお問い合わせください。",
       "subscriptionCard": {
         "title": "現在のプラン",

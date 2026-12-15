@@ -1278,6 +1278,7 @@
     "attentionCount": "需要关注的任务：{{count}}"
   },
   "remoteDesktop": {
+    "headlessUnavailable": "当前 Host 没有可共享的图形桌面。",
     "windowsTitle": "锁屏控制",
     "windowsready": "已为本次运行的 Cindy 开启。重新启动 Cindy 后需要再次由管理员授权。",
     "windowsmissing": "允许操作锁屏界面和管理员提示，需要管理员授权。",
@@ -2094,6 +2095,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "这项操作需要在 Cindy 桌面端完成。",
+    "browserReadOnly": "网页仅供查看。要修改这些设置，请使用 Cindy 桌面端。",
+    "browserLogs": "请在 Ubuntu 终端运行以下命令查看服务日志。",
     "newChatDefaults": {
       "followLast": "跟随上一次选择",
       "title": "新任务默认权限"
@@ -3325,6 +3329,7 @@
         "databaseSectionTitle": "数据库",
         "overviewTitle": "本地存储空间",
         "overviewDescription": "数据库和媒体缓存保存在这台电脑上，Cindy 不会自动删除历史记录。",
+        "browserHint": "这里显示主机的存储占用和目录。网页仅供查看，无法清理文件或更改目录。",
         "locationsSectionTitle": "存储位置",
         "locationsSectionHint": "更改仅作用于之后新建的内容",
         "databaseThresholdStatus": "数据库已达提醒阈值的 {{percent}}%（阈值 {{threshold}} G）",
@@ -3512,6 +3517,7 @@
     "voiceInput": {
       "title": "语音",
       "description": "配置全局语音对话、共享识别能力（麦克风、语言、声纹、词典）与语音听写偏好。",
+      "browserHint": "网页可查看这台主机的语音偏好、词典和识别历史。要使用麦克风、进行语音对话或修改设置，请在 Cindy 桌面端打开「设置 → 语音」。",
       "saveFailed": "语音输入设置保存失败：{{message}}",
       "sections": {
         "serviceSource": "服务来源",
@@ -3764,6 +3770,7 @@
             }
           },
           "editAriaLabel": "编辑词典条目",
+          "noSearchResults": "没有匹配的词条。",
           "emptyAll": "还没有词典条目。",
           "emptyManual": "还没有手动添加的词。",
           "emptyAutomatic": "还没有自动添加的词。",
@@ -8474,6 +8481,7 @@
           "toastFailed": "未能提交更新，请稍后重试。"
         }
       },
+      "hostPowerUnavailable": "当前 Host 不提供系统电源管理，无法远程休眠或重启。",
       "remotePowerControl": "允许远程休眠与重启",
       "remotePowerControlHint": "同账号的其他设备经二次确认，可让本机休眠或重启。远程唤醒（WOL）不需要此项。",
       "wol": {
@@ -24755,6 +24763,8 @@
     "sidebar": "余额与订阅",
     "settings": {
       "title": "用量和计费",
+      "browserHint": "网页可查看套餐和余额。购买或管理套餐时，请在 Cindy 桌面端登录同一账号，进入「设置 → 模型供应商」。",
+      "openDesktop": "打开 Cindy 桌面端",
       "supportHint": "遇到问题？可通过 {{email}} 寻求帮助。",
       "subscriptionCard": {
         "title": "当前套餐",

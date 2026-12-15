@@ -1,3 +1,4 @@
+import { isBrowserHostClient } from '@/lib/isBrowserHostClient';
 import { personalizationDetailsSettings } from './PersonalizationDetails.settings-search';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -81,7 +82,7 @@ export function TerminalShellSection() {
     <TerminalShellSectionView
       pref={pref}
       shells={shells}
-      resetting={resetting}
+      resetting={resetting || isBrowserHostClient()}
       isCustomized={isCustomized}
       onChange={onChange}
       onReset={onReset}

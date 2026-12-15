@@ -383,7 +383,7 @@ function assertRequestedOwner(
   return { dataOwnerId, ownerGeneration };
 }
 
-function subagentSettingsWire(passive: boolean): SubagentModelSettingsState {
+export function subagentSettingsWire(passive: boolean): SubagentModelSettingsState {
   if (passive) {
     const store = getSubagentModelSettingsStore();
     store.invalidateIfChanged();

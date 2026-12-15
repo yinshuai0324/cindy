@@ -73,8 +73,8 @@ export const remoteControlSettings = defineSettings({
   },
   sshAccess: {
     id: 'remoteControl.sshAccess',
-    isVisible: ({ mode, platform, managedCloudInstance }) =>
-      mode === 'cloud' && (platform === 'darwin' || platform === 'linux') && managedCloudInstance !== true,
+    isVisible: ({ mode, platform, managedCloudInstance, browser }) =>
+      !browser && mode === 'cloud' && (platform === 'darwin' || platform === 'linux') && managedCloudInstance !== true,
     tab: 'remote-control',
     targetId: 'settings-search-target-remote-ssh-access',
     fallbackTargetId: 'settings-search-target-remote-devices',

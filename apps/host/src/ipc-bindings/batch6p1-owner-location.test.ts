@@ -30,6 +30,7 @@ import { createHostServer } from '../server.mjs';
 import { lifoCleanup } from '../test-support/cleanup.mjs';
 import { createWebAuth } from '../web-auth.mjs';
 import { ownerLocationIpcBindings } from './owner-location-reads.js';
+import { createWebStorageReads } from './web-storage.js';
 
 const OWNER = 'owner-locations-a';
 const OTHER = 'owner-locations-b';
@@ -171,6 +172,31 @@ async function fixture(context: TestContext, { linkedHome = false, linkedProfile
     },
     setUser: (id: string) => { userId = id; }, changes: () => sqlite.prepare('SELECT total_changes()').pluck().get() };
 }
+
+test('web storage projects only the active workspace directories and measures the database and its sidecars without writes', async t => {
+  const f = await fixture(t);
+  const file = path.join(f.ownerRoot, 'fixture.sqlite');
+  fs.writeFileSync(file, 'data');
+  fs.writeFileSync(file + '-wal', 'wal');
+  const views = createWebStorageReads({
+    ownerLocations: { ...f, getAccountUser: () => null },
+  }, {
+    getUserDataDir: () => f.profileDir, getCurrentDbPath: () => file,
+    getCurrentUserId: () => OWNER, resolveDbPathForUser: () => file,
+  });
+  const ctx = { owner: getActiveDataOwnerPushStamp(), signal: new AbortController().signal };
+  const before = f.fingerprint();
+  assert.deepEqual(views.database(ctx), { databaseBytes: 7 });
+  assert.equal(views.warning().thresholdGiB, 10);
+  assert.deepEqual(await views.dialogue(ctx), { directory: path.join(f.ownerRoot, 'dialogues'), isCustomized: false });
+  assert.deepEqual(await views.buddy(ctx), { directory: path.join(f.ownerRoot, 'bots'), isCustomized: false });
+  assert.equal((await views.projects(ctx)).path, path.join(f.homeDir, 'Projects'));
+  assert.deepEqual(await views.exports(ctx), { path: null, exists: false, unreadable: false });
+  const foreign = { ...ctx, owner: { ...ctx.owner, dataOwnerId: OTHER } };
+  assert.throws(() => views.database(foreign), /OWNER_CHANGED/);
+  await assert.rejects(views.dialogue(foreign), /PRECONDITION_FAILED/);
+  assert.deepEqual(f.fingerprint(), before);
+});
 
 test('held reads use owner directory choices, visible project history and the current profile with zero writes', async t => {
   const f = await fixture(t);

@@ -17,6 +17,8 @@ export const storageManagementCardSettings = defineSettings({
     targetId: 'settings-panel-storage',
     titleKey: TAB_LABEL_KEY['storage'],
     sectionKey: 'settings.about.storage.title',
+    descriptionKeyForContext: ({ storageReadOnly }) => storageReadOnly
+      ? 'settings.about.storage.browserHint' : 'settings.about.storage.overviewDescription',
   },
   taskExportDirectory: {
     id: 'storage.taskExportDirectory',
@@ -56,6 +58,7 @@ export const storageManagementCardSettings = defineSettings({
     descriptionKey: 'settings.about.storage.locationsSectionHint',
   },
   aboutStorageCleanupLabel: {
+    isVisible: context => !context.storageReadOnly,
     id: 'settings.about.storage.cleanupLabel',
     fallbackTargetId: 'settings-panel-storage',
     tab: 'storage',
@@ -65,6 +68,7 @@ export const storageManagementCardSettings = defineSettings({
     sectionKey: 'settings.tabs.storage',
   },
   aboutStorageReconcileLabel: {
+    isVisible: context => !context.storageReadOnly,
     id: 'settings.about.storage.reconcileLabel',
     fallbackTargetId: 'settings-panel-storage',
     tab: 'storage',
@@ -74,6 +78,7 @@ export const storageManagementCardSettings = defineSettings({
     sectionKey: 'settings.tabs.storage',
   },
   aboutStorageDbSlimmingLabel: {
+    isVisible: context => !context.storageReadOnly,
     id: 'settings.about.storage.dbSlimmingLabel',
     fallbackTargetId: 'settings-panel-storage',
     tab: 'storage',
@@ -83,6 +88,7 @@ export const storageManagementCardSettings = defineSettings({
     sectionKey: 'settings.tabs.storage',
   },
   aboutStorageDbSizeWarningThresholdLabel: {
+    isVisible: context => !context.storageReadOnly,
     id: 'settings.about.storage.dbSizeWarningThresholdLabel',
     fallbackTargetId: 'settings-panel-storage',
     tab: 'storage',
@@ -92,6 +98,7 @@ export const storageManagementCardSettings = defineSettings({
     sectionKey: 'settings.tabs.storage',
   },
   aboutStorageDbSizeWarningDisableLabel: {
+    isVisible: context => !context.storageReadOnly,
     id: 'settings.about.storage.dbSizeWarningDisableLabel',
     fallbackTargetId: 'settings-panel-storage',
     tab: 'storage',

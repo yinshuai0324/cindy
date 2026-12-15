@@ -1,3 +1,4 @@
+import { isBrowserHostClient } from '@/lib/isBrowserHostClient';
 import { createContext, useContext, useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import type { ProviderView } from '@cindy/model-providers';
 
@@ -127,7 +128,7 @@ export interface ProvidersPageHooks {
 }
 
 export interface ProvidersPageSource {
-  target: { kind: 'local' } | { kind: 'remote'; deviceId: string; deviceName: string };
+  target: { kind: 'local'; browser?: boolean } | { kind: 'remote'; deviceId: string; deviceName: string };
   api: ProvidersPageSourceApi;
   hooks: ProvidersPageHooks;
   can: (feature: ProvidersPageFeature) => boolean;
@@ -175,7 +176,7 @@ function useSharedTaskCatalogues(receivedShares: ReturnType<typeof useProviderSh
 }
 
 export const localProvidersPageSource: ProvidersPageSource = {
-  target: { kind: 'local' },
+  target: { kind: 'local', get browser() { return isBrowserHostClient(); } },
   api: localSourceApi,
   hooks: {
     useProviders: atCall(() => useProviders),
@@ -206,7 +207,9 @@ export const localProvidersPageSource: ProvidersPageSource = {
     useXdAssetPrimaryAction: atCall(() => useXdAssetPrimaryAction),
     useProviderLoginPrompt: () => null,
   },
-  can: () => true,
+  can: feature => !isBrowserHostClient()
+    || !['subscriptionAccounts', 'accountGroups', 'pluginEngines', 'fileImport', 'localAppImport', 'localRuntimes',
+      'shareReceived', 'shareJoin'].includes(feature),
 };
 
 const ProvidersPageSourceContext = createContext<ProvidersPageSource>(localProvidersPageSource);

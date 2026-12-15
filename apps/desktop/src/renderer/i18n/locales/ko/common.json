@@ -1278,6 +1278,7 @@
     "attentionCount": "확인이 필요한 작업: {{count}}"
   },
   "remoteDesktop": {
+    "headlessUnavailable": "이 Host에는 공유할 그래픽 데스크톱이 없습니다.",
     "windowsTitle": "잠금 화면 제어",
     "windowsready": "현재 Cindy 실행에 허용되었습니다. Cindy를 다시 시작하면 관리자 승인이 다시 필요합니다.",
     "windowsmissing": "잠금 화면과 관리자 확인 창을 제어하려면 관리자 승인이 필요합니다.",
@@ -2094,6 +2095,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "이 작업은 Cindy 데스크톱 앱에서 진행하세요.",
+    "browserReadOnly": "브라우저에서는 읽기만 가능합니다. 변경하려면 Cindy 데스크톱 앱을 사용하세요.",
+    "browserLogs": "Ubuntu 터미널에서 다음 명령을 실행하여 서비스 로그를 확인하세요.",
     "newChatDefaults": {
       "followLast": "이전 선택 사용",
       "title": "새 작업의 기본 권한"
@@ -3325,6 +3329,7 @@
         "databaseSectionTitle": "데이터베이스",
         "overviewTitle": "로컬 저장 공간",
         "overviewDescription": "데이터베이스와 미디어 캐시는 이 컴퓨터에 저장됩니다. Cindy는 기록을 자동으로 삭제하지 않습니다.",
+        "browserHint": "호스트의 저장 공간 사용량과 폴더를 확인할 수 있습니다. 브라우저에서는 파일을 삭제하거나 폴더를 변경할 수 없습니다.",
         "locationsSectionTitle": "저장 위치",
         "locationsSectionHint": "변경 사항은 새로 생성되는 항목에만 적용됩니다",
         "databaseThresholdStatus": "데이터베이스가 알림 임계값({{threshold}} G)의 {{percent}}%에 도달했습니다",
@@ -3512,6 +3517,7 @@
     "voiceInput": {
       "title": "음성",
       "description": "전역 음성 대화, 공유 인식 기능(마이크, 언어, 성문, 사전) 및 음성 입력 기본 설정을 구성합니다.",
+      "browserHint": "웹에서 이 호스트의 음성 설정, 사전, 인식 기록을 확인할 수 있습니다. 마이크를 사용하거나 음성 대화를 시작하거나 설정을 변경하려면 Cindy 데스크톱 앱에서 설정 → 음성을 여세요.",
       "saveFailed": "음성 입력 설정을 저장하지 못했습니다: {{message}}",
       "sections": {
         "serviceSource": "서비스 소스",
@@ -3764,6 +3770,7 @@
             }
           },
           "editAriaLabel": "사전 항목 편집",
+          "noSearchResults": "일치하는 단어가 없습니다.",
           "emptyAll": "아직 사전 항목이 없습니다.",
           "emptyManual": "수동으로 추가한 단어가 아직 없습니다.",
           "emptyAutomatic": "자동으로 추가된 단어가 아직 없습니다.",
@@ -8474,6 +8481,7 @@
           "toastFailed": "업데이트를 요청하지 못했습니다. 잠시 후 다시 시도해 주세요."
         }
       },
+      "hostPowerUnavailable": "이 Host에서는 시스템 전원을 관리할 수 없어 원격 절전 및 재시작을 사용할 수 없습니다.",
       "remotePowerControl": "원격 절전 및 재시작 허용",
       "remotePowerControlHint": "같은 계정의 다른 기기가 확인 후 이 컴퓨터를 절전 또는 재시작할 수 있습니다. Wake-on-LAN에는 필요하지 않습니다.",
       "wol": {
@@ -24752,6 +24760,8 @@
     "sidebar": "잔액 및 요금제",
     "settings": {
       "title": "사용량 및 결제",
+      "browserHint": "웹에서 요금제와 잔액을 확인할 수 있습니다. 요금제를 구매하거나 관리하려면 같은 계정으로 Cindy 데스크톱 앱에 로그인하고 설정 → 모델 제공자로 이동하세요.",
+      "openDesktop": "Cindy 데스크톱 앱 열기",
       "supportHint": "문제가 있나요? {{email}}로 문의해 도움을 받으세요.",
       "subscriptionCard": {
         "title": "현재 요금제",

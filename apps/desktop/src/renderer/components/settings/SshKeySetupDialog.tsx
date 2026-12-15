@@ -45,6 +45,7 @@ export function SshKeySetupDialog({ hostId, hostInline, open, onOpenChange, onKe
     setLoading(true);
     try {
       const res = await window.electronAPI.remoteSsh.listLocalKeys();
+      if (!Array.isArray(res?.keys)) throw new Error('INVALID_KEY_LIST');
       setKeys(res.keys);
     } catch (err) {
       toast.error(t(mapIpcErrorToI18nKey(err, { fallback: 'settings.remote.keys.toast.loadFailed' })));

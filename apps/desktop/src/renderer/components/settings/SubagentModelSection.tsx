@@ -1,3 +1,4 @@
+import { isBrowserHostClient } from '@/lib/isBrowserHostClient';
 import { subagentModelSettings } from './SubagentModelSection.settings-search';
 import { useAppSettingsRevision } from '@/hooks/useAppSettingsRevision';
 
@@ -73,7 +74,7 @@ export function SubagentModelSection() {
     void window.electronAPI.maker
       .subagentModelSettingsGet()
       .then((next) => {
-        if (!disposed) setSettings(next);
+        if (!disposed && Array.isArray(next?.customizedKeys)) setSettings(next);
       })
       .catch((error) => log.warn('subagentModelSettingsGet failed', error));
     return () => {
@@ -265,7 +266,7 @@ export function SubagentModelSectionView({
             <div className={cn('flex flex-[1_1_200px] flex-wrap items-center gap-2', MODEL_FIELD_MIN_WIDTH_CLASS)}>
               <DefaultOverrideControls
                 isCustomized={claudeCustomized}
-                disabled={pending}
+                disabled={pending || isBrowserHostClient()}
                 onReset={resetClaude}
               />
               <div className={cn('flex-[1_1_200px]', MODEL_FIELD_MIN_WIDTH_CLASS)}>
@@ -292,7 +293,7 @@ export function SubagentModelSectionView({
                     return setClaudeModel(nextModel, resolveClaudeProviderId(nextModel, providerId));
                   }}
                   switching={pending}
-                  disabled={providersLoading}
+                  disabled={providersLoading || isBrowserHostClient()}
                   triggerVariant="field"
                   popoverSide="bottom"
                   configurationEnabled={false}
@@ -326,12 +327,12 @@ export function SubagentModelSectionView({
             <div className="flex shrink-0 items-center gap-3">
               <DefaultOverrideControls
                 isCustomized={smartRoutingCustomized}
-                disabled={pending}
+                disabled={pending || isBrowserHostClient()}
                 onReset={resetSmartRouting}
               />
               <Switch data-setting-id={subagentModelSettings.subagentModelsSmartRoutingLabel.id}
                 checked={settings.codexSmartSubagentRouting}
-                disabled={pending}
+                disabled={pending || isBrowserHostClient()}
                 onCheckedChange={setSmartRouting}
                 aria-label={t('settings.subagentModels.smartRouting.aria')}
               />

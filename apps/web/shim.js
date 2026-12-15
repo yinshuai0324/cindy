@@ -3,6 +3,10 @@ import { startHostEventStream } from '@cindy/maker-shared/host-event-stream';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import { TAPDB_EVENT_URL_BY_REGION } from '../desktop/src/shared/endpoints.ts';
+import { applyProviderOrderIds, mergeVisibleProviderOrder, normalizeProviderOrder } from '../desktop/src/shared/providerOrder.ts';
+import { compactVoiceInputHistoryIfNeeded, normalizeVoiceInputDataSnapshot } from '../desktop/src/shared/voiceInputData.ts';
+import { connectBrowser } from './browser-pairing.mjs';
+import { createFeishuRegistration } from './feishu-registration.mjs';
 import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
 
 (function installCindyHostShim() {
@@ -65,7 +69,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
 
   const pending = new Map();
 
-  const boot = window.__cindyBoot ?? {};
+  const boot = window.__cindyBoot ??= {};
   installAnalyticsRegionGuard({
     target: window,
     eventUrlByRegion: TAPDB_EVENT_URL_BY_REGION,
@@ -77,12 +81,41 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     analytics: boot.analytics ?? {},
     appShortcuts: boot.appShortcuts ?? { overrides: {}, platform: 'linux' },
     sidebar: boot.sidebar ?? { pinnedOrder: [], hiddenProjectKeys: [], hiddenMainViewGhostIds: [] },
-    voiceInput: boot.voiceInput ?? { settings: {}, history: [] },
+    voiceInput: normalizeVoiceInputDataSnapshot(boot.voiceInput, boot.platform),
   };
+  function voiceHistory(limit, refine = false) {
+    const { history } = settingsMirror.voiceInput;
+    const entries = refine ? compactVoiceInputHistoryIfNeeded(history) : history;
+    const page = typeof limit === 'number' ? entries.slice(0, Math.max(0, limit)) : entries;
+    return page.map(entry => ({ ...entry }));
+  }
   const ownerStamp = () => ({
     dataOwnerId: boot.auth?.ownerId ?? null,
-    ownerGeneration: 1,
+    ownerGeneration: boot.auth?.ownerGeneration ?? 0,
   });
+  function applyHostAuth(state) {
+    if (boot.auth?.ownerId !== state.dataOwnerId || boot.auth?.ownerGeneration !== state.ownerGeneration) {
+      feishuRegistration.reset();
+      selfDevice = undefined;
+      selfRead = undefined;
+      settingsMirror.voiceInput = normalizeVoiceInputDataSnapshot(null, boot.platform);
+      delete boot.voiceInput;
+      syncSnapshots.delete('voiceInput.getDataSnapshot\u0000[]');
+      emit('voiceInput.onDataChanged', settingsMirror.voiceInput);
+      syncSnapshots.delete('maker.claimLegacyModelVisibilityOwner\u0000[]');
+      syncSnapshots.delete('sidebarSettings.loadSnapshot\u0000[]');
+    }
+    boot.auth = {
+      user: state.user, ownerId: state.dataOwnerId, ownerGeneration: state.ownerGeneration,
+      realm: signedInRealm(state),
+    };
+  }
+  async function initializeAuth() {
+    const previous = boot.auth;
+    const state = await hostChannels['auth.getState']();
+    if (previous === boot.auth || state.ownerGeneration > boot.auth?.ownerGeneration) applyHostAuth(state);
+    return state;
+  }
   const pinnedOrder = () => Array.from(settingsMirror.sidebar.pinnedOrder ?? []);
   function saveSidebar(change) {
     return rpc('/settings/sidebar/set', { value: { ...change, dataOwnerId: ownerStamp().dataOwnerId } }).then((saved) => {
@@ -128,8 +161,204 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     return text ? JSON.parse(text) : null;
   }
 
+  const loginPath = '/api/auth/web-login/';
+  async function browserLoginState() {
+    const result = await requestHost(loginPath + 'state', {});
+    if (boot.webLogin && connectionState.status !== 'connected') {
+      connectionState = { status: 'connected', connection: 1, recovery: 0 };
+      emit('hostConnection.onStateChanged', connectionState);
+    }
+    return result;
+  }
+
+  async function dispatchBrowserLogin(action) {
+    let popup;
+    let fallback;
+    if (action?.type === 'start-browser') {
+      popup = window.open('about:blank', '_blank');
+      if (popup) popup.opener = null;
+    }
+    try {
+      let result = await requestHost(loginPath + 'action', { action });
+      if (result?.browserUrl) {
+        const url = new URL(result.browserUrl);
+        if (url.protocol !== 'https:' || !result.attempt) throw new Error('BROWSER_OPEN_FAILED');
+        if (popup && !popup.closed) {
+          popup.location.replace(url.href);
+        } else {
+          fallback = document.createElement('a');
+          fallback.href = url.href;
+          fallback.rel = 'noopener noreferrer';
+          fallback.target = '_blank';
+          fallback.textContent = navigator.language.startsWith('zh') ? '打开官方授权页' : 'Open sign-in page';
+          fallback.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);padding:12px 22px;background:#30343a;color:white;border-radius:24px;z-index:2147483647';
+          document.body.appendChild(fallback);
+        }
+        result = await requestHost(loginPath + 'wait', { attempt: result.attempt });
+      }
+      if (result?.success && result.state?.step === 'completed') location.replace('/');
+      return result;
+    } finally {
+      fallback?.remove();
+      popup?.close();
+    }
+  }
+
   const rpc = (path, args) => requestHost(`/api${path}`, args);
+  const feishuRegistration = createFeishuRegistration({ rpc, ownerStamp, emit });
   const hostChannels = createHostChannelHandlers(requestHost);
+  const orderKey = ownerId => `cindy:web:provider-order:v1:${bytesToHex(sha256(ownerId))}`;
+  const readBilling = view => readSettingsView('/billing/view', view);
+  const readStorage = view => readSettingsView('/storage/view', view);
+  const readSetting = (view, ...params) => readSettingsView('/settings/view', view, params);
+  async function readSettingsView(path, view, params) {
+    const owner = ownerStamp();
+    if (!owner.dataOwnerId) throw new Error('ACCOUNT_REAUTH_REQUIRED');
+    const result = await rpc(path, { ...owner, view, ...(params && { params }) });
+    const current = ownerStamp();
+    if (owner.dataOwnerId !== current.dataOwnerId || owner.ownerGeneration !== current.ownerGeneration) {
+      throw new Error('OWNER_CHANGED');
+    }
+    return result;
+  }
+  async function browserProviders() {
+    const snapshot = await hostChannels['maker.listProviders']();
+    const { dataOwnerId, ownerGeneration } = ownerStamp();
+    if (!dataOwnerId || snapshot.dataOwnerId !== dataOwnerId || snapshot.ownerGeneration !== ownerGeneration) return snapshot;
+    const ids = snapshot.providers.map(provider => provider.id);
+    const base = applyProviderOrderIds(ids, snapshot.providerOrder ?? []);
+    let saved = [];
+    try {
+      saved = normalizeProviderOrder(JSON.parse(window.localStorage.getItem(orderKey(dataOwnerId))));
+    } catch {}
+    const available = new Set(ids);
+    return { ...snapshot, providerOrder: mergeVisibleProviderOrder(base, saved.filter(id => available.has(id))) };
+  }
+  async function setBrowserProviderOrder([ownerId, generation, ids]) {
+    const catalog = await browserProviders();
+    const current = ownerStamp();
+    if (!ownerId || ownerId !== current.dataOwnerId || generation !== current.ownerGeneration
+      || ownerId !== catalog.dataOwnerId || generation !== catalog.ownerGeneration) throw new Error('OWNER_CHANGED');
+    const order = catalog.providerOrder;
+    const available = new Set(order);
+    const normalized = normalizeProviderOrder(ids);
+    if (!normalized.length || normalized.length !== ids.length || normalized.some(id => !available.has(id))) {
+      throw new Error('INVALID_PROVIDER_ORDER');
+    }
+    const next = mergeVisibleProviderOrder(order, normalized);
+    window.localStorage.setItem(orderKey(ownerId), JSON.stringify(next));
+    emit('maker.onProvidersChanged');
+    return { ok: true };
+  }
+
+  let deviceState;
+  let deviceQueue = Promise.resolve();
+  let deviceRead;
+  let deviceTimer;
+  let deviceClosed = false;
+  let selfDevice;
+  let selfRead;
+  let selfQueue = Promise.resolve();
+
+  function requestSelfDevice(change) {
+    const { dataOwnerId, ownerGeneration } = ownerStamp();
+    const current = () => !deviceClosed && boot.webDeviceControl && dataOwnerId
+      && boot.auth?.ownerId === dataOwnerId && boot.auth.ownerGeneration === ownerGeneration;
+    const task = selfQueue.then(async () => {
+      if (!current()) throw new Error('Device identity unavailable');
+      if (change && (!selfDevice || selfDevice.dataOwnerId !== dataOwnerId || selfDevice.ownerGeneration !== ownerGeneration
+        || selfDevice.deviceId !== change.deviceId || (change.name !== null && typeof change.name !== 'string'))) {
+        throw new Error('Read the current device before renaming it');
+      }
+      const result = await rpc('/device-link/self', {
+        dataOwnerId, ...(change && { ...change, instanceId: selfDevice.instanceId, ownerGeneration }),
+      });
+      if (!current() || !result?.instanceId || result.ownerGeneration !== ownerGeneration) throw new Error('Stale device');
+      const device = result.device;
+      if (change) {
+        if (result.instanceId !== selfDevice.instanceId || device?.deviceId !== change.deviceId
+          || typeof device.name !== 'string' || !device.name.trim()) throw new Error('Invalid device name response');
+        return device;
+      }
+      if (device && (!device.isSelf || !device.deviceId || typeof device.name !== 'string')) throw new Error('Invalid device');
+      selfDevice = device && { deviceId: device.deviceId, dataOwnerId, ownerGeneration, instanceId: result.instanceId };
+      return { devices: device ? [device] : [] };
+    });
+    selfQueue = task.catch(() => {});
+    return task;
+  }
+
+  function listWebDevices() {
+    if (!boot.webDeviceControl || !boot.auth?.ownerId) return STATIC.deviceLinkDevices;
+    if (!selfRead) {
+      const task = requestSelfDevice().finally(() => { if (selfRead === task) selfRead = undefined; });
+      selfRead = task;
+    }
+    return selfRead;
+  }
+
+  function pollDeviceState() {
+    clearTimeout(deviceTimer);
+    if (deviceClosed || !deviceState?.remoteControlEnabled) return;
+    deviceTimer = setTimeout(() => {
+      readDeviceState().catch(pollDeviceState);
+    }, deviceState.linkStatus === 'connecting' ? 2000 : 8000);
+  }
+
+  function requestDeviceState(change) {
+    const dataOwnerId = window.__cindyBoot?.auth?.ownerId;
+    const write = change !== undefined;
+    const task = deviceQueue.then(async () => {
+      const current = () => !deviceClosed && window.__cindyBoot?.auth?.ownerId === dataOwnerId;
+      if (!current() || !dataOwnerId || !window.__cindyBoot?.webDeviceControl) {
+        throw new Error('Device control is unavailable');
+      }
+      const previous = deviceState?.dataOwnerId === dataOwnerId ? deviceState : undefined;
+      if (write && !previous) throw new Error('Read the current device state before changing it');
+      const result = await rpc('/device-link/control', {
+        dataOwnerId,
+        ...(write && { ...change, instanceId: previous.instanceId, ownerGeneration: previous.ownerGeneration }),
+      });
+      if (!current() || !result?.instanceId || !Number.isInteger(result.ownerGeneration)
+        || typeof result.remoteControlEnabled !== 'boolean'
+        || (change?.enabled !== undefined && result.remoteControlEnabled !== change.enabled)
+        || (change?.remoteTerminalEnabled !== undefined && result.remoteTerminalEnabled !== change.remoteTerminalEnabled)
+        || !['stopped', 'connecting', 'online'].includes(result.linkStatus)) {
+        throw new Error('Invalid or stale Host device state');
+      }
+      const { instanceId, ownerGeneration, ...snapshot } = result;
+      const state = { ...STATIC.deviceLinkState, ...snapshot };
+      deviceState = { ...state, dataOwnerId, instanceId, ownerGeneration };
+      pollDeviceState();
+      if (previous && previous.remoteControlEnabled !== state.remoteControlEnabled) {
+        emit('deviceLink.onControlEnabledChanged', { remoteControlEnabled: state.remoteControlEnabled });
+      }
+      if (previous && previous.remoteTerminalEnabled !== state.remoteTerminalEnabled) {
+        emit('deviceLink.onRemoteTerminalEnabledChanged', { remoteTerminalEnabled: state.remoteTerminalEnabled });
+      }
+      if (previous && previous.linkStatus !== state.linkStatus) {
+        emit('deviceLink.onStatusChanged', { status: state.linkStatus });
+      }
+      if (previous && previous.connectionIssue?.kind !== state.connectionIssue?.kind) {
+        emit('deviceLink.onConnectionIssue', { issue: state.connectionIssue });
+      }
+      if (previous && JSON.stringify(previous.controlledBy) !== JSON.stringify(state.controlledBy)) {
+        emit('deviceLink.onControlledState', { controllers: state.controlledBy });
+      }
+      return state;
+    });
+    deviceQueue = task.catch(() => {});
+    return task;
+  }
+
+  function readDeviceState() {
+    if (!window.__cindyBoot?.webDeviceControl || !window.__cindyBoot.auth?.ownerId) return Promise.resolve(STATIC.deviceLinkState);
+    if (!deviceRead) {
+      const task = requestDeviceState().finally(() => { if (deviceRead === task) deviceRead = undefined; });
+      deviceRead = task;
+    }
+    return deviceRead;
+  }
 
   const STATIC = Object.freeze({
     remoteDesktopState: Object.freeze({ enabled: false, active: null }),
@@ -144,7 +373,6 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     }),
     pluginRuns: Object.freeze({ runs: [] }),
     emptyList: Object.freeze([]),
-    memorySettings: Object.freeze({ maker: true, claudeCode: true, codex: true, pi: true }),
     gitSafetyOff: Object.freeze({ mode: 'off' }),
     claimDenied: Object.freeze({ claimed: false }),
     emptyOverrides: Object.freeze({}),
@@ -157,8 +385,13 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       disabledControlDeviceIds: Object.freeze([]), unresponsiveDeviceIds: Object.freeze([]),
     }),
     voiceNotReady: Object.freeze({
-      ok: false, serviceMode: Object.freeze({}), provider: 'openai-realtime-whisper',
+      ok: false, serviceMode: 'cindy', provider: 'openai-realtime-whisper',
       providerModel: '', auth: 'api-key', settingsTab: 'api-keys', error: 'not_available_on_host',
+    }),
+    voicePermissions: Object.freeze({
+      microphone: Object.freeze({ ok: false, status: 'unsupported', error: 'not_available_on_host' }),
+      inputMonitoring: Object.freeze({ ok: true, status: 'not-required' }),
+      accessibility: Object.freeze({ ok: true, status: 'not-required' }),
     }),
     rightSidebarTabs: Object.freeze({ tabs: Object.freeze([]), activeTabId: null }),
     localThemes: Object.freeze({ success: true, themes: Object.freeze([]), diagnostics: Object.freeze([]) }),
@@ -170,23 +403,8 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     localCliDetections: Object.freeze({ detections: Object.freeze([]) }),
     llamaCppStatus: Object.freeze({ installed: false, supported: false, running: false, models: Object.freeze([]) }),
     localModelStatus: Object.freeze({ runtime: 'ollama', kind: 'not-installed', appInstalled: false }),
-    creditUsage: Object.freeze({
-      available: '0',
-      plan: Object.freeze({ remaining: '0', used: null, total: null }),
-      purchased: Object.freeze({ remaining: '0', used: null, total: null }),
-      promotional: Object.freeze({ remaining: '0', used: null, total: null }),
-      promotionalGrants: Object.freeze([]),
-      promotionalGrantsComplete: true,
-      promotionalGrantConsistency: 'OBSERVED',
-      ledgerUpdatedAt: null,
-      scale: 9,
-      observedAt: '2026-11-06T00:00:00.000Z',
-    }),
-    billingOrders: Object.freeze({ orders: Object.freeze([]), nextCursor: null }),
-    billingSubscription: Object.freeze({ subscription: null }),
-    billingCatalog: Object.freeze({ products: Object.freeze([]), plans: Object.freeze([]) }),
-    billingBalance: Object.freeze({ available: '0' }),
     deviceLinkDevices: Object.freeze({ devices: Object.freeze([]) }),
+    deviceLinkPeerLinks: Object.freeze({ links: Object.freeze([]), relayRttMs: null }),
     remoteSshHosts: Object.freeze({ hosts: Object.freeze([]) }),
     usageHistory: Object.freeze({
       generatedAt: Date.now(),
@@ -209,16 +427,6 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       taskDaily: Object.freeze([]),
       tasks: Object.freeze([]),
     }),
-    mediaStorageStats: Object.freeze({
-      success: true,
-      blobs: Object.freeze({ totalCount: 0, totalBytes: 0, cacheCount: 0, cacheBytes: 0 }),
-      legacy: Object.freeze({ bytes: 0, fileCount: 0 }),
-      fixedCaches: Object.freeze({
-        legacyImages: Object.freeze({ bytes: 0, fileCount: 0 }),
-        chatAttachments: Object.freeze({ bytes: 0, fileCount: 0 }),
-      }),
-      deadDirs: Object.freeze([]),
-    }),
     piKernelState: Object.freeze({
       currentVersion: null,
       restartRequired: false,
@@ -226,7 +434,10 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       upstream: Object.freeze({ release: null, checkedAt: null, error: false }),
       operation: null,
     }),
-    voiceModelSelection: Object.freeze({ serviceMode: null, asrProvider: null, refinerProvider: null, refinerModel: null }),
+    voiceModelSelection: Object.freeze({
+      selection: null, asrProfiles: Object.freeze([]), refinerProfiles: Object.freeze([]),
+      readiness: null, customAsrApiKeyConfigured: false,
+    }),
     appShortcuts: Object.freeze({ overrides: Object.freeze({}), platform: 'linux', globalFailures: Object.freeze([]) }),
   });
 
@@ -263,6 +474,8 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       window.open(url.href, '_blank', 'noopener,noreferrer');
     },
     ...hostChannels,
+    'maker.listProviders': browserProviders,
+    'maker.setProviderOrder': setBrowserProviderOrder,
     'hostConnection.retry': () => eventConnection?.reconnect(),
     'logToMain': (args) => {
       const [, scope, message] = args ?? [];
@@ -320,8 +533,6 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
           return [];
         case 'shared-provider-ids':
           return { ready: false, providerIds: [] };
-        case 'get-run-limits':
-          return { limits: null, ready: false };
         default: {
           const error = new Error(`provider sharing is not available on cindy-host yet (${action})`);
           error.code = 'HOST_CHANNEL_UNSUPPORTED';
@@ -386,9 +597,9 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'maker.setThinkingEnabled': (args) => rpc('/sessions/set-thinking-enabled', { sessionId: args?.[0], enabled: args?.[1] }),
     'maker.listDesktopCommands': () => ({ success: true, commands: STATIC.emptyList }),
     'maker.claimLegacyModelVisibilityOwner': () => ({
-      dataOwnerId: window.__cindyBoot?.auth?.ownerId ?? null,
-      ownerGeneration: 1,
-      canWriteOwnerScoped: Boolean(window.__cindyBoot?.auth?.ownerId),
+      ...ownerStamp(),
+      canWriteOwnerScoped: Boolean(boot.auth?.ownerId) && Number.isSafeInteger(boot.auth.ownerGeneration)
+        && boot.auth.ownerGeneration >= 0,
       claimed: false,
       claimedByOtherOwner: false,
       canInitialize: false,
@@ -396,20 +607,47 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     }),
     'maker.syncModelVisibility': () => undefined,
     'ghosts.listPickerModels': () => STATIC.emptyList,
-    'maker.memoryGetSettings': () => STATIC.memorySettings,
-    'maker.memoryGetSettingsState': () => ({ ...STATIC.memorySettings, isCustomized: false, customizedKeys: [], defaults: STATIC.memorySettings }),
-    'maker.memoryGet': () => ({ enabled: true, source: 'host-runtime' }),
+    'maker.memoryGetSettings': () => readSetting('memory'),
+    'maker.memoryGetSettingsState': () => readSetting('memory'),
+    'maker.memoryEntries.scopes': () => readSetting('memoryScopes'),
+    'maker.memoryEntries.list': ([scope, query]) => readSetting('memoryList', scope, query),
+    'maker.memoryEntries.read': ([scope, name]) => readSetting('memoryEntry', scope, name),
+    'maker.codexCompactionGet': () => readSetting('codexCompaction'),
+    'maker.listPiPackages': () => readSetting('piPackages'),
+    'maker.listMcpDuplicates': () => readSetting('duplicates'),
+    'maker.listProviderPresets': () => readSetting('providerPresets'),
+    'maker.subagentModelSettingsGet': () => readSetting('subagents'),
+    'maker.auxiliaryModelSettingsGet': () => readSetting('auxiliary'),
+    'maker.auxiliaryModelHealthGet': () => readSetting('auxiliaryHealth'),
+    'maker.auxiliaryModelRouteHealthGet': () => readSetting('auxiliaryRoute'),
+    'terminal.getDefaultShellPref': () => rpc('/terminal/get-default-shell-pref', { owner: ownerStamp() }),
+    'terminal.listAvailableShells': () => rpc('/terminal/list-available-shells', { owner: ownerStamp() }),
+    'webSettings.catalog': ([kind, query, cursor]) => {
+      if (!['installed', 'plugins', 'skills', 'localSkills'].includes(kind)) throw new TypeError('Unknown catalog');
+      return readSetting(kind, query, cursor);
+    },
+    'maker.memoryGet': async ([agent]) => {
+      const settings = await readSetting('memory');
+      return { enabled: settings[agent === 'claude-code' ? 'claudeCode' : agent], source: 'host-runtime' };
+    },
     'maker.memorySet': () => unsupported('maker.memorySet'),
     'maker.memoryReset': () => unsupported('maker.memoryReset'),
     'maker.makerMemorySetEnabled': () => unsupported('maker.makerMemorySetEnabled'),
     'maker.makerMemoryReset': () => unsupported('maker.makerMemoryReset'),
-    'maker.memoryPreserveLegacyMakerDisabled': () => STATIC.memorySettings,
+    'maker.memoryPreserveLegacyMakerDisabled': () => unsupported('maker.memoryPreserveLegacyMakerDisabled'),
     'voiceInput.getReadinessCached': () => STATIC.voiceNotReady,
-    'voiceInput.getMicrophonePermissionCached': () => ({ granted: false, state: 'unsupported' }),
-    'voiceInput.getSystemPermissionsCached': () => ({ microphone: 'unsupported' }),
+    'voiceInput.getMicrophonePermissionCached': () => STATIC.voicePermissions.microphone,
+    'voiceInput.getSystemPermissionsCached': () => STATIC.voicePermissions,
+    'voiceInput.getSystemPermissions': () => STATIC.voicePermissions,
+    'voiceInput.speakerFilter.getStatus': () => ({
+      supported: false, enrolled: false, modelState: 'missing', downloadedBytes: 0, totalBytes: 0,
+    }),
+    'voiceInput.localAsr.getStatus': () => ({
+      supported: false, modelState: 'missing', downloadedBytes: 0, totalBytes: 0,
+    }),
     'voiceInput.getReadiness': () => STATIC.voiceNotReady,
-    'voiceInput.getHistory': () => STATIC.emptyList,
-    'voiceInput.getHistoryForRefinement': () => STATIC.emptyList,
+    'voiceInput.getHistory': ([limit]) => voiceHistory(limit),
+    'voiceInput.getHistoryForRefinement': () => voiceHistory(undefined, true),
     'voiceInput.getModelSelection': () => STATIC.voiceModelSelection,
     'voiceInput.onDataChanged': () => () => {},
     'accessibilitySupport.getSync': () => false,
@@ -434,14 +672,30 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'maker.listBotGroups': () => STATIC.botGroupsEmpty,
     'maker.botGroupOutbox': () => STATIC.emptyList,
     'maker.schedule.listSidebarIndexRuns': () => STATIC.emptyList,
-    'deviceLink.getState': () => STATIC.deviceLinkState,
-    'deviceLink.listDevices': () => STATIC.deviceLinkDevices,
+    'deviceLink.getState': readDeviceState,
+    'deviceLink.setEnabled': ([enabled]) => {
+      if (typeof enabled !== 'boolean') return Promise.reject(new TypeError('Expected a boolean'));
+      deviceRead = undefined;
+      return requestDeviceState({ enabled });
+    },
+    'deviceLink.setRemoteTerminalEnabled': ([remoteTerminalEnabled]) => {
+      if (typeof remoteTerminalEnabled !== 'boolean') return Promise.reject(new TypeError('Expected a boolean'));
+      deviceRead = undefined;
+      return requestDeviceState({ remoteTerminalEnabled });
+    },
+    'deviceLink.listDevices': listWebDevices,
+    'deviceLink.renameDevice': ([deviceId, name]) => {
+      selfRead = undefined;
+      return requestSelfDevice({ deviceId, name });
+    },
+    'deviceLink.getPeerLinks': () => STATIC.deviceLinkPeerLinks,
     'deviceLink.mirrorCache.getSessionList': () => STATIC.emptyList,
     'deviceLink.mirrorCache.putSessionList': () => undefined,
     'localDb.sessions.setPinnedCardSummaries': () => undefined,
     'localDb.bots.workbench.followScopes': () => STATIC.emptyList,
     'sharedTask.account': () => STATIC.emptyList,
     'sharedTask.host': () => null,
+    'companionImport.sources': () => STATIC.emptyList,
     'localDb.sessionImport.scan': () => ({
       candidates: STATIC.emptyList,
       hiddenCounts: { cindy: 0, temp: 0, internal: 0, imported: 0 },
@@ -458,13 +712,26 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'localDb.ensureReady': () => ({ ready: true }),
     'authEnterLocal': () => unsupported('authEnterLocal'),
     'authExitLocal': () => routes['authInitialize'](),
-    'authGetLoginState': () => ({ success: true, state: { step: 'entry' } }),
-    'authInitialize': () => hostChannels['auth.getState'](),
+    'openExternal': ([url]) => {
+      if (!/^https:\/\/cindy\.(?:cn|app)\/(?:terms|privacy)$/.test(url)
+        && url !== 'https://open.feishu.cn/app' && url !== 'https://open.larksuite.com/app'
+        && url !== 'https://share.cindy.com.cn/g/cindy' && url !== 'https://share.cindy.app/g/cindy'
+        && url !== 'https://x.com/making_cindy' && url !== 'https://xhslink.com/m/XmfveHjLlL'
+        && !feishuRegistration.canOpen(url)) return unsupported('openExternal');
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return { success: true };
+    },
+    'authGetLoginState': browserLoginState,
+    'authDispatchLoginAction': ([action]) => dispatchBrowserLogin(action),
+    'authGetCaptchaChallengeUrl': () => requestHost(loginPath + 'captcha', {}),
+    'authInitialize': initializeAuth,
     'authRefresh': () => hostChannels['auth.refresh'](),
     'checkEnvironment': () => {
       const harness = window.__cindyBoot?.harness ?? {};
-      const entry = (ready) => (ready ? { status: 'passed' } : { status: 'failed', error: 'not installed' });
-      const allPassed = Boolean(harness['claude-code'] || harness.codex || harness.pi);
+      const optional = window.__cindyBoot?.optionalAgents === true;
+      const missing = () => optional ? { status: 'skipped' } : { status: 'failed', error: 'not installed' };
+      const entry = (ready) => (ready ? { status: 'passed' } : missing());
+      const allPassed = optional || Boolean(harness['claude-code'] || harness.codex || harness.pi);
       return {
         claudeCode: entry(harness['claude-code']),
         codex: entry(harness.codex),
@@ -476,6 +743,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     },
     'localThemes.listSync': () => STATIC.localThemes,
     'authHasPersistedSessionHintSync': () => Boolean(boot.auth?.user),
+    'authGetOrgSplashSync': () => null,
     'appearanceSettings.getSync': () => settingsMirror.appearance,
     'appearanceSettings.get': () => Promise.resolve({ value: settingsMirror.appearance, overrides: {} }),
     'appearanceSettings.setPatch': async (args) => {
@@ -504,6 +772,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'maker.lspModeGet': () => ({ enabled: false }),
     'rsbBrowserBridge.snapshot': () => ({ tabs: [], activeTabId: null }),
     'localDb.maintenance.getStartupProgress': () => null,
+    'localDb.migration.getStartupProgress': () => null,
     'legacyMigration.getState': () => ({ status: 'none' }),
     'getUpdateStatus': () => ({ status: 'idle' }),
     'checkAppUpdate': () => ({ hasUpdate: false }),
@@ -642,11 +911,10 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'maker.plugins.setProjectEnabled': () => unsupported('maker.plugins.setProjectEnabled'),
     'maker.plugins.clearEnabled': () => unsupported('maker.plugins.clearEnabled'),
     'maker.plugins.clearProjectEnabled': () => unsupported('maker.plugins.clearProjectEnabled'),
-    'billing.getBalance': () => STATIC.billingBalance,
-    'billing.getCreditUsage': () => STATIC.creditUsage,
-    'billing.getCatalog': () => STATIC.billingCatalog,
-    'billing.listOrders': () => STATIC.billingOrders,
-    'billing.getCurrentSubscription': () => STATIC.billingSubscription,
+    'billing.getBalance': () => readBilling('balance'),
+    'billing.getCreditUsage': () => readBilling('usage'),
+    'billing.getCatalog': () => readBilling('catalog'),
+    'billing.getCurrentSubscription': () => readBilling('subscription'),
     'authListAccounts': () => accountSwitcherSnapshot(),
     'authSyncAccounts': () => accountSwitcherSnapshot(),
     'authSwitchAccount': () => unsupported('authSwitchAccount'),
@@ -681,9 +949,9 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'maker.agentResourceSettingsGet': () => ({ maxProcesses: 4, memoryLimitMb: 4096 }),
     'remoteSsh.list': () => STATIC.remoteSshHosts,
     'remoteSsh.ccMgrListPendingUpgrades': () => STATIC.emptyList,
-    'localDb.databaseSizeWarning.getSettings': () => ({ enabled: false, warningThresholdMb: 1024 }),
-    'localDb.databaseSizeWarning.getStatus': () => ({ status: 'normal', sizeMb: 10, databaseBytes: 0 }),
-    'localDb.databaseSizeWarning.measure': () => ({ databaseBytes: 0 }),
+    'localDb.databaseSizeWarning.getSettings': () => readStorage('warning'),
+    'localDb.databaseSizeWarning.getStatus': () => readStorage('database'),
+    'localDb.databaseSizeWarning.measure': () => readStorage('database'),
     'localThemes.list': () => [],
     'workLouderCodex.getState': () => ({ available: false, connected: false, tasks: [] }),
     'workLouderCodex.probe': () => ({ available: false, connected: false }),
@@ -692,9 +960,11 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'xboxGamepad.probe': () => ({ available: false, connected: false }),
     'xboxGamepad.setEnabled': () => unsupported('xboxGamepad.setEnabled'),
     'selfHostedRelay.command': () => ({ ok: false, unsupported: true }),
-    'dialogueWorkspace.get': () => ({ path: null }),
+    'buddyWorkspace.get': () => readStorage('buddy'),
+    'taskExportDirectory.get': () => readStorage('exports'),
+    'dialogueWorkspace.get': () => readStorage('dialogue'),
     'dialogueWorkspace.set': () => unsupported('dialogueWorkspace.set'),
-    'projectsRoot.get': () => ({ path: null }),
+    'projectsRoot.get': () => readStorage('projects'),
     'projectsRoot.set': () => unsupported('projectsRoot.set'),
     'worktreeRecycle.list': () => [],
     'worktreeRecycle.clean': () => unsupported('worktreeRecycle.clean'),
@@ -707,12 +977,12 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'worktreeRecycle.empty': () => unsupported('worktreeRecycle.empty'),
     'remoteSsh.listHosts': () => [],
     'localDb.maintenance.getLastResult': () => null,
-    'localDb.maintenance.chooseBackupDirectory': () => ({ canceled: true }),
-    'localDb.maintenance.scan': () => ({ sessions: 0, messages: 0, estimatedBytes: 0 }),
+    'localDb.maintenance.chooseBackupDirectory': () => unsupported('localDb.maintenance.chooseBackupDirectory'),
+    'localDb.maintenance.scan': () => unsupported('localDb.maintenance.scan'),
     'localDb.maintenance.schedule': () => unsupported('localDb.maintenance.schedule'),
     'localDb.maintenance.openLastBackupDirectory': () => unsupported('localDb.maintenance.openLastBackupDirectory'),
-    'cindyMediaStorage.stats': () => STATIC.mediaStorageStats,
-    'cindyMediaStorage.scan': () => ({ totalCount: 0, totalBytes: 0, candidateCount: 0, candidateBytes: 0 }),
+    'cindyMediaStorage.stats': () => readStorage('media'),
+    'cindyMediaStorage.scan': () => unsupported('cindyMediaStorage.scan'),
     'cindyMediaStorage.cleanup': () => unsupported('cindyMediaStorage.cleanup'),
     'cindyMediaStorage.reconcile': () => unsupported('cindyMediaStorage.reconcile'),
     'cindyMediaStorage.openLegacyImagesDir': () => unsupported('cindyMediaStorage.openLegacyImagesDir'),
@@ -729,22 +999,13 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'ghosts.workdirPrefsSync': () => STATIC.workdirPrefs,
     'ghosts.workdirPrefs': () => STATIC.workdirPrefs,
     'worktreeRestoreStatus': () => ({}),
-    'feishuBot.getState': () => ({
-      service: 'feishu',
-      appId: '',
-      appSecret: '',
-      status: 'idle',
-      errorMessage: null,
-      hasSavedCreds: false,
-      ownerOpenId: null,
-      lifecycleAnnouncement: true,
-    }),
+    'feishuBot.getState': feishuRegistration.state,
     'feishuBot.save': () => unsupported('feishuBot.save'),
     'feishuBot.clear': () => unsupported('feishuBot.clear'),
     'feishuBot.reconnect': () => unsupported('feishuBot.reconnect'),
     'feishuBot.setLifecycleAnnouncement': () => unsupported('feishuBot.setLifecycleAnnouncement'),
-    'feishuBot.registrationBegin': () => ({ success: false }),
-    'feishuBot.registrationCancel': () => undefined,
+    'feishuBot.registrationBegin': feishuRegistration.begin,
+    'feishuBot.registrationCancel': feishuRegistration.cancel,
     'dingtalkBot.getState': () => ({ appKey: null, hasSecret: false, ownerUserId: null, status: { kind: 'idle' } }),
     'dingtalkBot.save': () => unsupported('dingtalkBot.save'),
     'dingtalkBot.reconnect': () => unsupported('dingtalkBot.reconnect'),
@@ -816,14 +1077,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'maker.prewarmSession': () => undefined,
     'maker.piKernel.getState': () => STATIC.piKernelState,
     'maker.piKernel.install': () => unsupported('maker.piKernel.install'),
-    'maker.agent.getBinaryVersion': (args) => ({
-      kind: args?.[0] ?? 'claude-code',
-      binaryPath: args?.[0] ?? null,
-      version: '1.4.0',
-      latestVersion: null,
-      updateAvailable: false,
-      latestCheckFailed: false,
-    }),
+    'maker.agent.getBinaryVersion': ([kind]) => readSetting('version', kind),
     'maker.getGoalStatus': () => null,
     'maker.setGoal': () => unsupported('maker.setGoal'),
     'maker.clearGoal': () => unsupported('maker.clearGoal'),
@@ -884,12 +1138,19 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     'appearanceSettings.getSync': true,
     'appShortcuts.getState': true,
     'voiceInput.getReadinessCached': true,
+    'voiceInput.getMicrophonePermissionCached': true,
+    'voiceInput.getHistory': true,
+    'voiceInput.getHistoryForRefinement': true,
     'voiceInput.getSystemPermissionsCached': true,
   };
 
   function unsupported(path) {
     (window.__cindyRpcFailures ??= []).push({ path, error: 'unsupported' });
     if (window.__cindyRpcFailures.length > 200) window.__cindyRpcFailures.shift();
+    if (path === 'previewManualLogUpload' || path === 'remoteSsh.listLocalKeys'
+      || path.startsWith('billing.') || path.startsWith('cindyMediaStorage.') || path.startsWith('localDb.maintenance.')) {
+      return Promise.reject(unsupportedHostChannel(path));
+    }
     const method = path.split('.').at(-1);
     if (/^(list|get|load|read|fetch|find|search|scan|query|check|status|state|preview|connections|hosts|devices|models|items|tabs|providers|records)/i.test(method)) {
       if (/(list|all|items|rows|history|notes|channels|devices|tasks|runs|sessions|plugins|commands|skills|refs|scopes|candidates|prompts|updates|shares|connections|hosts|tabs|records)/i.test(path)) {
@@ -916,14 +1177,20 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   const signedInRealm = (state) => (state?.authenticated === true ? state.realm ?? null : null);
   let connectionState = { status: 'connecting', connection: 0, recovery: 0 };
   function ensureEventStream() {
-    if (eventConnection) return;
+    if (eventConnection || boot.webLogin) return;
     eventConnection = startHostEventStream({
       confirmations: true,
-      open: (query, signal) => fetch(`/events${query}`, { credentials: 'same-origin', signal }),
+      open: async (query, signal) => {
+        const open = () => fetch(`/events${query}`, { credentials: 'same-origin', signal });
+        const response = await open();
+        if (response.status !== 401 || !boot.rememberBrowser) return response;
+        const restored = await connectBrowser({ remember: true, signal }).catch(() => false);
+        return restored ? open() : response;
+      },
       beforeEvents: async (signal) => {
         const auth = await requestHost('/api/auth/state', null, 'POST', signal);
         if (signal.aborted) return;
-        (window.__cindyBoot ??= {}).auth = { user: auth.user, ownerId: auth.dataOwnerId, realm: signedInRealm(auth) };
+        applyHostAuth(auth);
         emit('onAuthStateChange', auth);
       },
       onState: (state) => {
@@ -934,7 +1201,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
         (window.__hostEvents ??= []).push(parsed);
         if (window.__hostEvents.length > 200) window.__hostEvents.shift();
         if (parsed.type === 'auth_changed') {
-          (window.__cindyBoot ??= {}).auth = { user: parsed.user, ownerId: parsed.dataOwnerId, realm: signedInRealm(parsed) };
+          applyHostAuth(parsed);
           emit('onAuthStateChange', parsed);
         } else if (parsed.type === 'interaction_request') {
           emit('maker.onInteractionRequest', { sessionId: parsed.sessionId, request: parsed.request });
@@ -1066,6 +1333,28 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
 
   const VALUE_CHANNELS = Object.freeze({
     'hostConnection.client': 'browser',
+    'appShortcuts.setRecording': () => undefined,
+    'voiceInput.supportsGlobalShortcut': false,
+    'restoreDisplayLanguage': undefined,
+    'saveDisplayLanguage': undefined,
+    'cloudSettings': undefined,
+    'companionWallpapers': undefined,
+    'setupMigration': undefined,
+    'localDb.migration.observeHost': undefined,
+    'localDb.sessions.interruptedAwaitingAnswer': undefined,
+    'maker.botGroupOutboxCommand': undefined,
+    'maker.memoryTidyStatus': undefined,
+    'maker.getModelImageInputOverride': undefined,
+    'maker.setModelImageInputOverride': undefined,
+    'maker.memoryTidySetCadence': undefined,
+    'appearanceSettings.wallpaperPlaylist': undefined,
+    'providerShare.readReceivedNotes': undefined,
+    'botImConnection.list': undefined,
+    'botImConnection.getPersonalReplyTarget': undefined,
+    'hookControl.getSharedProjectPrefs': undefined,
+    'previewStructuredDiagnostics': undefined,
+    'cindyMediaStorage.reportDraftUrls': () => undefined,
+    'mainConfirmation.notifyReady': () => undefined,
     'osRelease': window.__cindyBoot?.osRelease ?? '',
     'clientEndpoints.websiteUrl': 'https://cindy.app',
     'appDisplayVersion': appVersion,
@@ -1083,7 +1372,8 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       if (!handler) return unsupported(path);
       const sync = SYNC_CHANNEL.test(path) || SYNC_CHANNELS[path] === true
         || path === 'maker.claimLegacyModelVisibilityOwner';
-      const cacheKey = sync && path !== 'workerPrefsOwnerScopeKey' ? `${path}\u0000${JSON.stringify(args)}` : null;
+      const cacheKey = sync && path !== 'workerPrefsOwnerScopeKey' && path !== 'voiceInput.getHistory'
+        && path !== 'voiceInput.getHistoryForRefinement' ? `${path}\u0000${JSON.stringify(args)}` : null;
       if (cacheKey !== null && syncSnapshots.has(cacheKey)) return syncSnapshots.get(cacheKey);
       let value;
       try {
@@ -1102,6 +1392,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       get(_target, prop) {
         if (path === '' && prop in SYNC_VALUES) return SYNC_VALUES[prop];
         const full = path ? `${path}.${String(prop)}` : String(prop);
+        if (full === 'deviceLink.setRemoteTerminalEnabled' && !window.__cindyBoot?.webRemoteTerminal) return undefined;
         if (full in VALUE_CHANNELS && path !== '') return VALUE_CHANNELS[full];
         if (path === '' && full in VALUE_CHANNELS) return VALUE_CHANNELS[full];
         if (prop === 'then') return undefined;
@@ -1160,7 +1451,14 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     };
     window.addEventListener('pagehide', event => { if (!event.persisted) pairing.close(); });
   }
-  window.addEventListener('pagehide', event => { if (!event.persisted) eventConnection?.stop(); });
+  window.addEventListener('pagehide', event => {
+    clearTimeout(deviceTimer);
+    if (!event.persisted) {
+      feishuRegistration.reset();
+      deviceClosed = true;
+      eventConnection?.stop();
+    }
+  });
   window.addEventListener('pageshow', event => { if (event.persisted) eventConnection?.reconnect(); });
   ensureEventStream();
   void pending;

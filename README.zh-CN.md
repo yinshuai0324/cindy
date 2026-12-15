@@ -34,6 +34,42 @@ Cindy 是一个**免费、开源（Apache-2.0）的 AI Agent，电脑和手机�
 活多了，她还能带一队 Agent 并行开发，按需用独立 Git worktree 隔离改动；也能跟进 PR、
 从聊天软件接活、跑自动化。
 
+## 在无桌面的 Ubuntu 上安装 Cindy Host 中国版
+
+本分支提供[原生安装脚本](scripts/install-cindy-host.sh)，适用于带 systemd 的 **Ubuntu 24.04 LTS（x86_64 或 ARM64）**。用平时运行 AI CLI 的普通用户登录 Ubuntu。首次安装需要 sudo 安装系统依赖，需要联网下载源码、Node.js 和构建依赖，并在本机编译。无需 Docker、桌面环境或服务器浏览器。
+
+```bash
+curl -fL --retry 3 -o install-cindy-host.sh https://raw.githubusercontent.com/yinshuai0324/cindy/feat/host-management/scripts/install-cindy-host.sh
+bash install-cindy-host.sh
+export PATH="$HOME/.local/bin:$PATH"
+cindy-host status
+```
+
+脚本会配置 systemd 用户服务 `cindy-host-cn.service`，自动查找当前用户的 `codex` 和 `claude`。AI CLI 由你自行安装和登录。稍后装好 CLI 后可执行 `cindy-host install` 重新检测。如果命令不在 PATH 中，可在安装前用 `CINDY_HOST_CODEX_BIN` 和 `CINDY_HOST_CLAUDE_BIN` 指定可执行文件的绝对路径。新终端找不到管理命令时，请将 `~/.local/bin` 加入 PATH。
+
+### 首次配对和登录
+
+1. 安装完成后，在同一可信局域网的电脑或手机浏览器打开终端打印的 HTTPS 配对链接。默认为私有 IPv4 地址的 3458 端口。使用自签名证书，首次访问请核对终端显示的 SHA-256 指纹。请勿将端口映射到公网。
+2. 链接只能使用一次，60 秒内有效。超时或更换浏览器时，在 Ubuntu 执行 `cindy-host pair` 获取新链接。链接可授权浏览器操作这台主机，请勿分享。
+3. 配对后按网页提示登录 Cindy 中国版。也可以在 Ubuntu 执行 `cindy-host login` 发起微信登录。配对、Cindy 登录和 AI CLI 登录相互独立。
+
+多网卡时可执行 `cindy-host install --lan-ip 192.168.1.10 --lan-port 3458`，将示例 IP 换成本机局域网地址。只希望通过 SSH 访问时，首次安装用 `bash install-cindy-host.sh --local-only`，已安装则执行 `cindy-host install --local-only`。在浏览器所在电脑上保持以下隧道开启，再在 Ubuntu 执行 `cindy-host pair --local-port 3456`，打开打印的本机链接。
+
+```bash
+ssh -N -L 3456:127.0.0.1:3456 user@ubuntu
+```
+
+### 管理和更新
+
+| 在 Ubuntu 执行 | 用途 |
+| --- | --- |
+| `cindy-host status` / `cindy-host version` | 查看运行状态、已识别的引擎和程序版本 |
+| `cindy-host update` | 从本仓库的 `feat/host-management` 分支更新并重启，建议等当前任务结束后执行 |
+| `cindy-host rollback` | 切回上次成功运行的程序版本，保留当前数据 |
+| `cindy-host restart` | 重启并检查服务是否就绪 |
+| `journalctl --user -u cindy-host-cn.service -n 100 --no-pager` | 查看最近的服务日志，分享前请去除隐私信息 |
+| `cindy-host uninstall` | 卸载服务和程序版本，保留管理命令、配置、账号、密钥环和项目 |
+
 ## 一眼看懂 Cindy
 
 | | Cindy 能做什么 |

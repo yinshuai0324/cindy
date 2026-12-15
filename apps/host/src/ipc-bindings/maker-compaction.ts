@@ -53,7 +53,7 @@ export const MAKER_COMPACTION_RESULT_FIELDS = {
   'maker:pi-compaction:set-pct': { result: COMPACTION_STATE_FIELDS },
 } as const satisfies HostIpcResultFields;
 
-function codexCompactionWire(): CodexCompactionWire {
+export function codexCompactionWire(): CodexCompactionWire {
   const state = readCodexCompactionState();
   return { enabled: state.value.serverEnabled !== false, isCustomized: state.isCustomized };
 }

@@ -101,13 +101,15 @@ export function DatabaseSizeWarningBanner({
         </div>
       </div>
       <div className="flex items-center justify-end gap-1.5">
-        <Button
-          variant="secondary"
-          size="md"
-          onClick={() => void handleDisable()}
-        >
-          {t('sidebar.databaseSizeWarning.disable')}
-        </Button>
+        {window.electronAPI.hostConnection?.client !== 'browser' && (
+          <Button
+            variant="secondary"
+            size="md"
+            onClick={() => void handleDisable()}
+          >
+            {t('sidebar.databaseSizeWarning.disable')}
+          </Button>
+        )}
         <Button
           variant="cta"
           size="md"

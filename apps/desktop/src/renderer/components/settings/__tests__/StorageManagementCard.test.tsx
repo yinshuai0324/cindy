@@ -148,6 +148,47 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+describe('StorageManagementCard in a paired browser', () => {
+  it('shows Host sizes and directories without starting desktop-only operations', async () => {
+    Object.assign(window.electronAPI, {
+      hostConnection: { client: 'browser' },
+      dialogueWorkspace: { get: async () => ({ directory: '/srv/test/dialogues', isCustomized: true }) },
+      buddyWorkspace: { get: async () => ({ directory: '/srv/test/bots', isCustomized: false }) },
+      projectsRoot: { get: async () => ({ path: '/srv/repositories', source: 'default', exists: true }) },
+      taskExportDirectory: { get: async () => ({ path: null, exists: false, unreadable: false }) },
+    });
+    const api = window.electronAPI;
+    vi.mocked(api.localDb.databaseSizeWarning.measure).mockResolvedValue({ databaseBytes: 2 * 1024 ** 3 });
+    render(<StorageManagementCard />);
+    expect(await screen.findByText('2.00 GB', { selector: 'strong' })).toBeTruthy();
+    expect(screen.getByText('/srv/repositories')).toBeTruthy();
+    expect(screen.getByText('dialogues')).toBeTruthy();
+    expect(screen.getByText('bots')).toBeTruthy();
+    expect(screen.getByText('settings.about.storage.browserHint')).toBeTruthy();
+    expect(screen.queryByText('settings.about.storage.legacyImagesClearButton')).toBeNull();
+    expect(screen.queryByText('settings.about.storage.dialogueDirectoryChoose')).toBeNull();
+    expect(api.taskManagement.read).not.toHaveBeenCalled();
+    expect(api.localDb.maintenance.getLastResult).not.toHaveBeenCalled();
+    expect(api.cindyMediaStorage.scan).not.toHaveBeenCalled();
+    expect(api.cindyMediaStorage.cleanup).not.toHaveBeenCalled();
+  });
+
+  it('keeps the page usable on legacy workspace payloads and recovers from an unavailable measurement', async () => {
+    Object.assign(window.electronAPI, {
+      hostConnection: { client: 'browser' },
+      dialogueWorkspace: { get: async () => ({ path: null }) },
+    });
+    vi.mocked(window.electronAPI.localDb.databaseSizeWarning.measure)
+      .mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue({ databaseBytes: 1024 ** 3 });
+    render(<StorageManagementCard />);
+    expect(await screen.findByText('settings.about.storage.statsFailed')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'settings.about.storage.refreshStatsButton' }));
+    expect(await screen.findByText('1.00 GB', { selector: 'strong' })).toBeTruthy();
+    expect(screen.queryByText('settings.about.storage.statsFailed')).toBeNull();
+    expect(screen.getByText('settings.about.storage.unknown')).toBeTruthy();
+  });
+});
+
 describe('StorageManagementCard fixed cache directories', () => {
   it('scans only remote image copies and requires confirmation before clearing that scope', async () => {
     const api = window.electronAPI.cindyMediaStorage;

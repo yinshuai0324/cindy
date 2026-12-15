@@ -1,3 +1,4 @@
+import { isBrowserHostClient } from '@/lib/isBrowserHostClient';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import {
   canProbeModelCatalogTransport,
@@ -401,6 +402,10 @@ async function fetchCapabilities(
   } else {
     const api = getMakerApi();
     if (!api) throw new Error('maker IPC not available');
+    if (agentKind === 'pi' && isBrowserHostClient()) {
+      const available = await api.listAvailableAgents();
+      if (!isCurrent() || !available.includes(agentKind)) return null;
+    }
     raw = api.getCapabilities(agentKind);
   }
   const p = raw

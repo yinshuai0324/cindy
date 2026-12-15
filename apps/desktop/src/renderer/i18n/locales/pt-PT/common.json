@@ -1308,6 +1308,7 @@
     "attentionCount": "Tarefas que precisam de atenção: {{count}}"
   },
   "remoteDesktop": {
+    "headlessUnavailable": "Este Host não tem um ambiente de trabalho gráfico para partilhar.",
     "windowsTitle": "Controlo do ecrã de bloqueio",
     "windowsready": "Ativado para este processo de Cindy. Reiniciar Cindy requer novamente autorização de administrador.",
     "windowsmissing": "Permitir o controlo do ecrã de bloqueio e dos pedidos de administrador. É necessária autorização de administrador.",
@@ -2180,6 +2181,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "Utilize a aplicação Cindy para computador para esta ação.",
+    "browserReadOnly": "Esta vista é só de leitura no navegador. Utilize a aplicação Cindy para computador para fazer alterações.",
+    "browserLogs": "Execute este comando no terminal do Ubuntu para ver os registos do serviço.",
     "newChatDefaults": {
       "followLast": "Usar a última seleção",
       "title": "Permissão predefinida para novas tarefas"
@@ -3411,6 +3415,7 @@
         "databaseSectionTitle": "Base de dados",
         "overviewTitle": "Visão geral do armazenamento local",
         "overviewDescription": "A base de dados e a cache multimédia permanecem neste computador. O Cindy não elimina automaticamente o seu histórico.",
+        "browserHint": "Consulte a utilização do armazenamento e as pastas do anfitrião. Não é possível eliminar ficheiros nem alterar pastas no navegador.",
         "locationsSectionTitle": "Locais de armazenamento",
         "locationsSectionHint": "As alterações aplicam-se apenas a novos itens",
         "databaseThresholdStatus": "Base de dados a {{percent}}% do limite de aviso de {{threshold}} G",
@@ -3598,6 +3603,7 @@
     "voiceInput": {
       "title": "Voz",
       "description": "Configure a conversa por voz global, reconhecimento partilhado (microfone, idioma, impressão vocal, dicionário) e ditado.",
+      "browserHint": "Consulte as preferências de voz, o dicionário e o histórico de transcrições deste anfitrião. Para usar o microfone, iniciar uma conversa por voz ou alterar as definições, abra Definições → Voz na aplicação Cindy para computador.",
       "saveFailed": "Não foi possível guardar as definições de entrada de voz: {{message}}",
       "sections": {
         "serviceSource": "Origem do serviço",
@@ -3850,6 +3856,7 @@
             }
           },
           "editAriaLabel": "Editar entrada do dicionário",
+          "noSearchResults": "Nenhuma entrada correspondente.",
           "emptyAll": "Ainda não existem entradas no dicionário.",
           "emptyManual": "Ainda não existem termos adicionados manualmente.",
           "emptyAutomatic": "Ainda não existem termos adicionados automaticamente.",
@@ -8626,6 +8633,7 @@
           "toastFailed": "Não foi possível pedir a atualização. Tente novamente mais tarde."
         }
       },
+      "hostPowerUnavailable": "Este Host não gere a energia do sistema. A suspensão e o reinício remotos não estão disponíveis.",
       "remotePowerControl": "Permitir suspensão e reinício remotos",
       "remotePowerControlHint": "Outros dispositivos da sua conta podem suspender ou reiniciar este computador após confirmação. O Wake-on-LAN não precisa desta opção.",
       "wol": {
@@ -25178,6 +25186,8 @@
     "sidebar": "Saldo e planos",
     "settings": {
       "title": "Utilização e faturação",
+      "browserHint": "Consulte os planos e o saldo aqui. Para comprar ou gerir um plano, inicie sessão com a mesma conta na aplicação Cindy para computador e abra Definições → Fornecedores de modelos.",
+      "openDesktop": "Abrir Cindy para computador",
       "supportHint": "Tem algum problema? Contacte {{email}} para obter ajuda.",
       "subscriptionCard": {
         "title": "Plano atual",

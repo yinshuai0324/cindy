@@ -118,6 +118,10 @@ test('Feishu CLI stores owner secrets, survives restart, and removes both brands
   assert.equal(cnLinked.appId, 'cli_0000000000000002');
   assert.equal(cnLinked.service, 'feishu');
   noCanary(cnLinked);
+  await assert.rejects(runtime.control({
+    action: 'connect', appId: 'cli_0000000000000001', appSecret, service: 'lark',
+  }, { nativeClient: false, onlyIfUnconfigured: true, assertWritable() {} }), /PRECONDITION_FAILED/);
+  assert.equal((await cli(['list'])).appId, cnLinked.appId);
   const linked = await cli(['connect', 'lark', 'cli_0000000000000001', '--owner-open-id', 'ou_test_owner'], appSecret);
   assert.equal(linked.appId, 'cli_0000000000000001');
   assert.equal(linked.service, 'lark');

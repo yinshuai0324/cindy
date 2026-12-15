@@ -1,3 +1,4 @@
+import { isBrowserHostClient } from './isBrowserHostClient';
 import { getDataOwnerGeneration, isDataOwnerGenerationCurrent, isDataOwnerPushStampCurrent } from '../contexts/dataOwnerGeneration';
 
 export function observeMemorySettingsChanges(): (() => void) | undefined {
@@ -176,7 +177,7 @@ export async function bootstrapMemorySettingsFromMain(): Promise<void> {
     let settings = await window.electronAPI.maker.memoryGetSettings();
     if (settings.legacyMigrationPending !== undefined) {
       if (!current()) return;
-      if (settings.legacyMigrationPending && ownerAtStart !== null) {
+      if (settings.legacyMigrationPending && ownerAtStart !== null && !isBrowserHostClient()) {
         const scopedDone = localStorage.getItem(legacyMigrationKey()) === '1';
         const scoped = localStorage.getItem(storageKey());
         const legacy = (scoped === 'true' || scoped === 'false') ? scoped : (

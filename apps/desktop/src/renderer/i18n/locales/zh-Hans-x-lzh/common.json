@@ -1278,6 +1278,7 @@
     "attentionCount": "待察之差事：{{count}}"
   },
   "remoteDesktop": {
+    "headlessUnavailable": "此 Host 无图形桌面可共享。",
     "windowsTitle": "锁屏操控",
     "windowsready": "已为此番运行之 Cindy 启用。重启 Cindy 后，须再由管理员授权。",
     "windowsmissing": "许操作锁定画面与管理员提示，须管理员授权。",
@@ -2094,6 +2095,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "此事须于 Cindy 桌面端为之。",
+    "browserReadOnly": "网页仅可阅览。欲更此设置，请用 Cindy 桌面端。",
+    "browserLogs": "请于 Ubuntu 终端行下令以览服务日志。",
     "newChatDefaults": {
       "followLast": "沿用前选",
       "title": "新差事预设权柄"
@@ -3325,6 +3329,7 @@
         "databaseSectionTitle": "数据库",
         "overviewTitle": "此机储存",
         "overviewDescription": "数据库与媒体缓存皆存于此机，Cindy 不自删历史记录。",
+        "browserHint": "此为主机所用空间及目录。网页仅供查阅，不可清理文件或改易目录。",
         "locationsSectionTitle": "存储之所",
         "locationsSectionHint": "更改唯及嗣后新建之物",
         "databaseThresholdStatus": "库容已及警阈之 {{percent}}%（阈 {{threshold}} G）",
@@ -3512,6 +3517,7 @@
     "voiceInput": {
       "title": "声语",
       "description": "设全局语音对谈、共参辨识（麦克风、语言、声纹、词典）及语音听写所好。",
+      "browserHint": "此页可览本机语音所设、词典及识音旧录。欲用麦克风、以声交谈或更易所设，请于 Cindy 桌面端启「设置 → 语音」。",
       "saveFailed": "语音输入之设未能存：{{message}}",
       "sections": {
         "serviceSource": "服务之源",
@@ -3764,6 +3770,7 @@
             }
           },
           "editAriaLabel": "修词典条目",
+          "noSearchResults": "未见相合之词。",
           "emptyAll": "词典尚空，候君落笔。",
           "emptyManual": "尚无手增之词。",
           "emptyAutomatic": "尚无自增之词。",
@@ -8474,6 +8481,7 @@
           "toastFailed": "未能递出更新之请，请稍后重试。"
         }
       },
+      "hostPowerUnavailable": "此 Host 不掌系统电源，故不可遥令休眠或重启。",
       "remotePowerControl": "允许远程休眠与重启",
       "remotePowerControlHint": "同账号他器经二次确认，可令此机休眠或重启。远程唤醒（WOL）无须此项。",
       "wol": {
@@ -24752,6 +24760,8 @@
     "sidebar": "余资与订阅",
     "settings": {
       "title": "耗用与计费",
+      "browserHint": "网页可览诸方案及余额。欲购置或更易方案，请以同一账号登录 Cindy 桌面端，至「设置 → 模型供应商」。",
+      "openDesktop": "启 Cindy 桌面端",
       "supportHint": "若有所困，可致函 {{email}} 求助。",
       "subscriptionCard": {
         "title": "今之套餐",

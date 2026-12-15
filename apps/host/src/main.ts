@@ -114,7 +114,7 @@ import {
 import { readGhostSkillProjectionBoundaryState } from '../../desktop/src/main/authBoundaryQuarantine.ts';
 import { readStoredActiveAccountFromVault } from '../../desktop/src/main/authAccountVaultCore.ts';
 import { createHostAccountSwitcher } from './auth/account-switch.ts';
-import { createHostLoginFlow } from './auth/login-flow.ts';
+import { createHostLoginFlow, type HostLoginFlowDeps } from './auth/login-flow.ts';
 import { resolveHostStartupOwner } from './auth/startup-owner.ts';
 import {
   hasLocalModeTransition, isHostOwnerReady, isHostRuntimeLivenessOpen, LOCAL_PROFILE_DATA_OWNER_ID, readsLocalStartup,
@@ -146,7 +146,8 @@ import { createDefaultLayout } from '../../desktop/src/shared/layoutTree.ts';
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { hostRuntimeLayout, hostSavedTeamsToolsEnabled } from './runtime-layout.mjs';
-import { createHostServerApi, requestAccountDeviceDirectory, type DeviceDirectoryReadGuard } from './server-api.js';
+import { createHostServerApi, createWebSelfDevice, requestAccountDeviceDirectory, type DeviceDirectoryReadGuard } from './server-api.js';
+import { createWebBillingReads } from './ipc-bindings/billing.js';
 import { createHostEnterpriseQuotaReader, HOST_USAGE_CLAUDE_ACCOUNT_CHANGED } from './agent/enterprise-quota.js';
 import {
   CODEX_POOL_RESET_PREFIX,
@@ -291,6 +292,9 @@ import { assembleWindowTerminal } from './assembly/window-terminal.js';
 import { createSkillhubPackageUpload } from './skills/skillhub-publication.js';
 import { createHostIpcBindings } from './ipc-bindings/index.js';
 import { createHostProfile } from './ipc-bindings/profile.js';
+import { createWebSettingsReads } from './ipc-bindings/web-settings.js';
+import { createWebSkillList } from './skills/skillhub-ipc-service.js';
+import { createWebStorageReads } from './ipc-bindings/web-storage.js';
 import { assembleDatabaseSizeWarning } from './assembly/database-size-warning.js';
 import { assembleAtContext } from './assembly/maker-at-context.js';
 import { hostAssemblySources } from './assembly/wiring/index.js';
@@ -387,6 +391,7 @@ import { createByokProjection } from './agent/byok-projection.js';
 import { isExternalOrganizationByokUser } from '../../desktop/src/main/model-access/organizationManaged.js';
 import { createCredentialStore } from './credentials/store.mjs';
 import { createHostServer } from './server.mjs';
+import { lanOptions } from './lan-web.mjs';
 import { createHostSshRuntime } from './ssh/runtime.js';
 import { createHostIpcLogger } from './ipc-bindings/remote-ssh.js';
 import { createPlatformClientBridge } from './platform/client-bridge.js';
@@ -753,6 +758,10 @@ const sharedGlobalSkills = createHostSharedGlobalSkills({
 const harnessBinaries = createHostHarnessBinaries({
   userDataDir: () => resolveHostDataDir(),
   harnessRoot: () => hostRuntimeLayout().harnessRoot,
+  configuredPaths: {
+    codex: process.env.CINDY_HOST_CODEX_BIN,
+    'claude-code': process.env.CINDY_HOST_CLAUDE_BIN,
+  },
   onUnavailable: (kind, error) => hostLog.warn('harness binary unavailable', { kind, error }),
 });
 
@@ -3610,6 +3619,8 @@ const hostWiringServices: Parameters<typeof hostAssemblySources>[0] & SharedWiri
   get telegram() { return telegram; },
   getWorktreeLifecycle: () => hostWorktreeLifecycle ??= createHostWorktreeLifecycle(profileDir),
 };
+const databaseSizeWarning = assembleDatabaseSizeWarning(profileDir, runtime, () =>
+  eventHub.publish({ type: 'plugin_push', channel: 'database-size-warning:changed', payload: undefined }));
 const hostAssemblyContext = createHostAssemblyContext(hostAssemblySources(hostWiringServices));
 const hostLearn = learnRuntimeFor(hostAssemblyContext);
 
@@ -3618,6 +3629,16 @@ function resumeCompanionInvitations(): void {
   void recoverHostCompanionInvitations(profileDir, hostAssemblyContext.companionProfile).catch(error =>
     companionLog.warn('companion invitation recovery postponed', { error: error instanceof Error ? error.name : typeof error }));
 }
+const harnessVersion = assembleMakerBinaryVersion({
+  binaries: harnessBinaries,
+  isRuntimeReady: () => runtime.state === 'ready' && agentGraph !== null,
+  profileDir,
+});
+const memoryEntries = {
+  ...taskWriteAdmission,
+  getManager: () => makerMemory,
+  profileHold: () => inputQueue.profileHoldReason(),
+};
 const ipcRoute = createSkillhubHostIpcRoute({
   instanceId,
   silentChannels: BUILTIN_API_KEY_SILENT_CHANNELS,
@@ -3641,16 +3662,8 @@ const ipcRoute = createSkillhubHostIpcRoute({
     ownerLocations,
     readDesktopGroups: () => groupEntry?.listDesktopGroups(),
     hiddenChatGroups: (input, ctx) => groupEntry?.hiddenChatGroups(input, ctx),
-    ...assembleMakerBinaryVersion({
-      binaries: harnessBinaries,
-      isRuntimeReady: () => runtime.state === 'ready' && agentGraph !== null,
-      profileDir,
-    }),
-    memoryEntries: {
-      ...taskWriteAdmission,
-      getManager: () => makerMemory,
-      profileHold: () => inputQueue.profileHoldReason(),
-    },
+    ...harnessVersion,
+    memoryEntries,
     ...assembleMakerMemorySettings({
       taskWriteAdmission,
       profileDir,
@@ -3726,8 +3739,7 @@ const ipcRoute = createSkillhubHostIpcRoute({
     },
     getLiveSession: id => agentGraph?.maker.getSession(id),
     getContextLiveSession: id => agentGraph?.maker.getSession(id),
-    ...assembleDatabaseSizeWarning(profileDir, runtime, () =>
-      eventHub.publish({ type: 'plugin_push', channel: 'database-size-warning:changed', payload: undefined })),
+    ...databaseSizeWarning,
     getBotModelChain: () => botModelChainStore,
     getImProjectionPorts: async () => ({
       providers: await readImProjectionProviders(),
@@ -3935,6 +3947,8 @@ const hostRelaunchActivity = createHostRelaunchActivity({
   logInfo: (message, fields) => hostLog.info(message, fields),
 });
 
+const allowRemoteTerminal = process.env.CINDY_HOST_REMOTE_TERMINAL === '1'
+  && process.env.CINDY_HOST_WEB_DEVICE_CONTROL === '1' && !isHostRemoteDaemonOptIn();
 const serverDeps = {
   migrationProgress, isStartupSettled: () => startupSettled,
   runtimePluginSettings,
@@ -3993,6 +4007,46 @@ const serverDeps = {
   requestStop: () => stop(),
   subagentRuns: subagentReads,
   token: apiToken,
+  lan: lanOptions(process.env),
+  createWebLoginFlow: (browser: { current: () => boolean; openBrowser: HostLoginFlowDeps['openBrowser'] }) =>
+    createHostLoginFlow({
+      buildRegion: hostPackageRegion(),
+      isProfileHeld: checkHostProfileHeldForAuth,
+      createAuthClient: createHostAuthClient,
+      getEndpoints: (realm) => readAuthEndpoints(realm),
+      openBrowser: browser.openBrowser,
+      completeLogin: async input => {
+        if (!browser.current() || !serverDeps.isCleanlySignedOutIdle() || activeOwner !== null) {
+          throw new Error('AUTH_FLOW_SUPERSEDED');
+        }
+        await accountSwitcher.adoptCompletedLogin(input);
+      },
+    }),
+  browserTrustDir: process.env.CINDY_HOST_REMEMBER_BROWSER === '1' ? profileDir : undefined,
+  webDeviceControl: process.env.CINDY_HOST_WEB_DEVICE_CONTROL === '1',
+  webBilling: createWebBillingReads(hostAssemblyContext.billing),
+  webStorage: createWebStorageReads({ ownerLocations }, databaseSizeWarning),
+  webSettings: createWebSettingsReads({
+    profileDir, memoryEntries, skillhubMarketFetch, pluginMarketApi, ...harnessVersion,
+    installed: () => (plugins?.manager.list() ?? []).map(({ manifest: { name, description, version } }) =>
+      ({ name, description, version })),
+    catalog: hostAssemblyContext.providerCatalog,
+    auxiliary: hostAuxiliaryModels.ipc,
+    piPackages: () => agentGraph?.piPackages.store.listPiPackages() ?? { packages: [], available: false },
+    duplicates: () => ownerMcpDuplicates?.listMcpDuplicates() ?? { connections: [], complete: false },
+    localSkills: createWebSkillList(() => agentGraph?.maker, () => pluginManager?.managedRootDirs() ?? []),
+  }),
+  webSelfDevice: () => {
+    if (!deviceLink || !remoteIdentityReady || !account.authenticated || authClosed || !currentDeviceId) return null;
+    const realm = account.realm === 'cn' ? 'cn' : 'global';
+    const base = readAuthEndpoints(realm).deviceLinkApiBaseUrl;
+    const id = deviceLink.getSelfDeviceId() ?? currentDeviceId;
+    return base ? createWebSelfDevice(serverApi, base, id, assertHostIpcWritable) : null;
+  },
+  setWebRemoteTerminal: allowRemoteTerminal ? async (enabled: boolean) => {
+    if (!deviceLink) throwIpcError('PRECONDITION_FAILED', 'Device Link is unavailable');
+    return deviceLink.setRemoteTerminalEnabled(enabled);
+  } : undefined,
   shimPath: layout.shimPath,
   shimPrebuilt: layout.packaged,
   bootValues: () => {
@@ -4004,8 +4058,9 @@ const serverDeps = {
       locale: Intl.DateTimeFormat().resolvedOptions().locale,
       voiceInput: profile.voiceInput,
       harness: harnessBinaries.status(),
+      optionalAgents: process.env.CINDY_HOST_OPTIONAL_AGENTS === '1',
       auth: account.authenticated && accountUser
-        ? { user: accountUser, ownerId: runtime.owner, realm: account.realm }
+        ? { user: accountUser, ownerId: runtime.owner, ownerGeneration: getActiveAppSession().generation, realm: account.realm }
         : {},
       appearance: profile.appearance,
       layout: profile.layout,
@@ -5825,6 +5880,7 @@ function startDeviceLink(): void {
   groupTaskHandoff = sessionHandoff(id => id === currentDeviceId);
   const hostCompanionCanClaim = (botId: string) => companionAssembly?.runtime()?.canRun(botId) === true;
   deviceLink = createHostDeviceLink({
+    allowRemoteTerminal,
     invokeLearn: (channel, args, assertAuthorized) =>
       invokeHostLearnFromDevice(ipcRoute, instanceId, getActiveDataOwnerPushStamp(), channel, args, assertAuthorized),
     companionEntry,

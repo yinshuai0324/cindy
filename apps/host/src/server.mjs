@@ -6,6 +6,9 @@ import { createHostService } from './service.mjs';
 import { isOwnerScopedHostEvent } from './events.mjs';
 
 import { createServer } from 'node:http';
+import { createWebLogin } from './web-login.mjs';
+import { createWebFeishu } from './web-feishu.mjs';
+import { startLanWeb } from './lan-web.mjs';
 import { WebSocketServer } from 'ws';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +21,8 @@ import { createIpcError } from '../../desktop/src/shared/ipc-errors.ts';
 import { HOST_IM_STATUS_INVALIDATED, isNativeImBindingChannel } from '../../desktop/src/shared/imClientControl.ts';
 import { createLogger } from '../../desktop/src/main/logger.ts';
 import { parseTypedError, typedErrorStatus } from './typed-error.mjs';
-import { createWebAuth, isLoopbackRequest, CONNECT_PAGE, CONNECT_SCRIPT } from './web-auth.mjs';
+import { createBrowserTrust } from './browser-trust.mjs';
+import { createWebAuth, isLoopbackRequest, CONNECT_PAGE, buildConnectScript } from './web-auth.mjs';
 import { buildWebShim } from './web-client-build.mjs';
 import { HOST_MIGRATION_PROGRESS as migration, SKILLHUB_LOCAL_STATE_CHANGED, SKILLHUB_PUBLISH_PROGRESS } from '@cindy/maker-shared/host-channel-contract';
 import { HOST_GIT_WATCH_STREAM_HEADER, HOST_IPC_CALLER_DOCUMENT_HEADER, HOST_IPC_DOCUMENT_POLICY, HOST_IPC_MANIFEST_PATH, HOST_IPC_PATH_PREFIX, HOST_STARTUP_RESUME_CAPABILITY, hostIpcPath, isCompanionCloudChannel, isHostGhostMirrorPush } from '@cindy/maker-shared/host-ipc-registry';
@@ -45,6 +49,111 @@ function isWebAuthorized(request, deps) {
   return deps.webAuth.accepts(request.headers.cookie);
 }
 
+function sessionCookie(viaLan, value) {
+  const name = viaLan ? '__Host-cindy_host_web' : 'cindy_host_web';
+  return `${name}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${value ? 43200 : 0}${viaLan ? '; Secure' : ''}`;
+}
+
+async function webSettingsView(request, response, deps, views, errorCode, current, withParams = false) {
+  const { cookie, origin } = request.headers;
+  if (!views || !origin || request.headers.authorization !== undefined || !deps.webAuth.accepts(cookie)
+    || !/^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? '')) {
+    return send(response, 403, { error: 'PERMISSION_DENIED' });
+  }
+  const body = await readJson(request, withParams ? 8192 : 2048);
+  const fields = withParams ? 'dataOwnerId,ownerGeneration,params,view' : 'dataOwnerId,ownerGeneration,view';
+  if (!body || Object.keys(body).sort().join(',') !== fields
+    || (withParams && (!Array.isArray(body.params) || body.params.length > 2
+      || body.params.some(value => value !== null && (typeof value !== 'string' || value.length > 4096))))
+    || typeof body.view !== 'string' || !Object.hasOwn(views, body.view)) {
+    return send(response, 400, { error: 'INVALID_PARAMS' });
+  }
+  const valid = () => {
+    const owner = deps.readSessionOwnerStamp?.();
+    return current() && deps.webAuth.accepts(cookie) && deps.isOwnerReady?.() === true
+      && !!owner?.dataOwnerId && owner.dataOwnerId === body.dataOwnerId && owner.ownerGeneration === body.ownerGeneration;
+  };
+  if (!valid()) return send(response, 409, { error: 'PRECONDITION_FAILED' });
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  response.once('close', abort);
+  try {
+    const owner = { dataOwnerId: body.dataOwnerId, ownerGeneration: body.ownerGeneration };
+    const result = await views[body.view]({ owner, signal: controller.signal }, ...(withParams ? body.params : []));
+    if (!valid()) return send(response, 409, { error: 'PRECONDITION_FAILED' });
+    send(response, 200, result);
+  } catch {
+    if (!response.destroyed) send(response, 502, { error: errorCode });
+  } finally {
+    response.off('close', abort);
+  }
+}
+
+async function webDeviceControl(request, response, deps, current, identity) {
+  const { origin, cookie } = request.headers;
+  if (deps.webDeviceControl !== true || !origin || !deps.webAuth.accepts(cookie)
+    || !/^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? '')) {
+    return send(response, 403, { error: 'PERMISSION_DENIED' });
+  }
+  const body = await readJson(request, 2048);
+  const shape = Object.keys(body).sort().join(',');
+  const control = !identity && shape === 'dataOwnerId,enabled,instanceId,ownerGeneration' && typeof body.enabled === 'boolean';
+  const terminal = !identity && shape === 'dataOwnerId,instanceId,ownerGeneration,remoteTerminalEnabled'
+    && typeof body.remoteTerminalEnabled === 'boolean';
+  if (terminal && !deps.setWebRemoteTerminal) return send(response, 403, { error: 'PERMISSION_DENIED' });
+  const rename = identity && shape === 'dataOwnerId,deviceId,instanceId,name,ownerGeneration'
+    && typeof body.deviceId === 'string' && (body.name === null || (typeof body.name === 'string'
+      && body.name.trim().length > 0 && body.name.length <= 64 && !/[\x00-\x1f\x7f]/.test(body.name)));
+  const write = control || terminal || rename;
+  if (!write && shape !== 'dataOwnerId') return send(response, 400, { error: 'INVALID_PARAMS' });
+  const owner = { ...deps.readSessionOwnerStamp?.() };
+  const valid = () => {
+    const latest = deps.readSessionOwnerStamp?.();
+    return current() && deps.webAuth.accepts(cookie) && deps.isOwnerReady?.() === true
+      && !!owner?.dataOwnerId && owner.dataOwnerId === body.dataOwnerId
+      && latest?.dataOwnerId === owner.dataOwnerId && latest.ownerGeneration === owner.ownerGeneration;
+  };
+  if (!deps.instanceId || !valid() || (write &&
+    (body.instanceId !== deps.instanceId || body.ownerGeneration !== owner.ownerGeneration))) {
+    return send(response, 409, { error: 'PRECONDITION_FAILED' });
+  }
+  if (identity) {
+    const self = deps.webSelfDevice?.();
+    if (!self?.deviceId || (rename && self.deviceId !== body.deviceId)) {
+      return send(response, 409, { error: 'PRECONDITION_FAILED' });
+    }
+    const guard = {
+      signal: AbortSignal.timeout(12_000),
+      assertCurrent() {
+        if (!valid() || deps.webSelfDevice()?.deviceId !== self.deviceId) throw new Error('DEVICE_CHANGED');
+      },
+    };
+    try {
+      const device = rename ? await self.rename(body.name?.trim() ?? null, guard) : await self.read(guard);
+      guard.assertCurrent();
+      return send(response, 200, { instanceId: deps.instanceId, ownerGeneration: owner.ownerGeneration, device });
+    } catch {
+      return send(response, 409, { error: 'DEVICE_LINK_UNAVAILABLE' });
+    }
+  }
+  if (!deps.remoteControl) return send(response, 409, { error: 'PRECONDITION_FAILED' });
+  const action = control ? (body.enabled ? 'enable' : 'disable') : 'status';
+  const state = terminal ? await deps.setWebRemoteTerminal(body.remoteTerminalEnabled) : await deps.remoteControl(action, {});
+  if (!valid() || typeof state?.enabled !== 'boolean' || (control && state.enabled !== body.enabled)
+    || (terminal && state.remoteTerminalEnabled !== body.remoteTerminalEnabled)) {
+    return send(response, 409, { error: 'PRECONDITION_FAILED' });
+  }
+  const kind = state.issue === 'host-login-required' ? 'auth-failed' : state.issue;
+  send(response, 200, {
+    instanceId: deps.instanceId, ownerGeneration: owner.ownerGeneration,
+    remoteControlEnabled: state.enabled, linkStatus: state.status,
+    ...(deps.setWebRemoteTerminal && { remoteTerminalEnabled: state.remoteTerminalEnabled === true }),
+    controlledBy: state.controllers.map(({ deviceId, name, activity }) => ({ deviceId, name, activity })),
+    connectionIssue: kind ? { kind, at: Date.now() } : null,
+    ...(state.pending === true && { pending: true }),
+  });
+}
+
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -69,7 +178,11 @@ function serveWebApp(request, response, deps, urlPath) {
   }
   let body = fs.readFileSync(file);
   if (relative === '/index.html') {
-    const boot = JSON.stringify(typeof deps.bootValues === 'function' ? deps.bootValues() : (deps.bootValues ?? {})).replace(/</g, '\\u003c');
+    const values = typeof deps.bootValues === 'function' ? deps.bootValues() : (deps.bootValues ?? {});
+    const boot = JSON.stringify({ ...values, ...(deps.browserTrustDir && { rememberBrowser: true }),
+      ...(deps.createWebLoginFlow && deps.isCleanlySignedOutIdle?.() && { webLogin: true }),
+      ...(deps.webDeviceControl === true && { webDeviceControl: true }),
+      ...(deps.webDeviceControl === true && deps.setWebRemoteTerminal && { webRemoteTerminal: true }) }).replace(/</g, '\\u003c');
     const html = body.toString('utf8')
       .replace(/<head([^>]*)>/, `<head$1><script>window.__cindyBoot=${boot};</script><script src="/shim.js"></script>`);
     body = Buffer.from(html, 'utf8');
@@ -86,7 +199,12 @@ function serveWebApp(request, response, deps, urlPath) {
 }
 
 export function createHostServer(input) {
-  const deps = { ...input, webAuth: input.webAuth ?? createWebAuth() };
+  const trust = input.browserTrustDir && input.token ? createBrowserTrust({
+    directory: input.browserTrustDir,
+    token: input.token,
+    owner: () => input.isOwnerReady?.() === true ? input.readSessionOwnerStamp?.()?.dataOwnerId : null,
+  }) : undefined;
+  const deps = { ...input, webAuth: input.webAuth ?? createWebAuth({ trust }) };
   const service = input.service ?? createHostService(deps);
   let shimBuild;
   let stopping = false;
@@ -102,7 +220,13 @@ export function createHostServer(input) {
   let authDrain;
   const ownerRequestUnavailable = () => stopping || ownerPaused || !!logoutFlight || deps.isOwnerReady?.() === false;
   const cancelPendingAuth = () => authDrain ??= Promise.resolve().then(() => deps.cancelPendingAuth?.());
-  const unsubscribeSessions = deps.webAuth.onSessionRevoke?.(caller => deps.releaseAuthCaller?.(caller));
+  const browserLogin = createWebLogin(deps, () => !stopping && !ownerPaused && !logoutFlight);
+  const webFeishu = createWebFeishu(deps);
+  const unsubscribeSessions = deps.webAuth.onSessionRevoke?.(caller => {
+    webFeishu.release(caller);
+    browserLogin.release(caller);
+    deps.releaseAuthCaller?.(caller);
+  });
   const log = deps.serverLog ?? createLogger('host-server');
   const signOutStep = (step, run) => {
     const warn = (error) => {
@@ -125,13 +249,14 @@ export function createHostServer(input) {
       .finally(() => { releaseStop(); logoutFlight = undefined; });
     return logoutFlight;
   };
-  const server = createServer(async (request, response) => {
+  let lan;
+  const handle = async (request, response, viaLan = false) => {
     activeRequests++;
     const ingressOwnerDrain = ownerDrainGeneration;
     let finishOwnerRequest;
     try {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-      const isTrustedNativeClient = () => isLoopbackRequest(request) && !request.headers.origin
+      const isTrustedNativeClient = () => !viaLan && isLoopbackRequest(request) && !request.headers.origin
         && isAuthorized(request.headers.authorization, deps.token)
         && Boolean(deps.instanceId && request.headers['x-cindy-host-instance'] === deps.instanceId);
       const nativeDocument = () => isTrustedNativeClient() && request.headers.origin === undefined
@@ -154,7 +279,7 @@ export function createHostServer(input) {
       response.setHeader('referrer-policy', 'no-referrer');
       response.setHeader('x-content-type-options', 'nosniff');
       response.setHeader('x-frame-options', 'DENY');
-      if (!isLoopbackRequest(request)) { send(response, 403, { error: 'origin_not_allowed' }); return; }
+      if (!viaLan && !isLoopbackRequest(request)) { send(response, 403, { error: 'origin_not_allowed' }); return; }
       const expectedInstance = request.headers['x-cindy-host-instance'];
       if (expectedInstance !== undefined) {
         if (!isAuthorized(request.headers.authorization, deps.token)) { send(response, 401, { error: 'unauthorized' }); return; }
@@ -422,27 +547,53 @@ export function createHostServer(input) {
         send(response, 202, { stopping: true });
         return;
       }
-      if ((ownerPaused || logoutFlight) && ['/web/pair', '/web/session'].includes(url.pathname)) {
+      if (request.method === 'POST' && url.pathname === '/web/revoke') {
+        if (!isAuthorized(request.headers.authorization, deps.token)) { send(response, 401, { error: 'unauthorized' }); return; }
+        deps.webAuth.clear();
+        send(response, 200, { revoked: true });
+        return;
+      }
+      if ((ownerPaused || logoutFlight) && ['/web/pair', '/web/session', '/web/challenge'].includes(url.pathname)) {
         send(response, 409, { error: 'owner_runtime_unavailable' }); return;
       }
       if (request.method === 'POST' && url.pathname === '/web/pair') {
         if (!isAuthorized(request.headers.authorization, deps.token)) { send(response, 401, { error: 'unauthorized' }); return; }
+        if (trust && deps.isStartupSettled?.() === false) {
+          await deps.getAuthState();
+          if (ownerPaused || logoutFlight || stopping || ownerDrainGeneration !== ingressOwnerDrain) {
+            send(response, 409, { error: 'owner_runtime_unavailable' }); return;
+          }
+        }
         send(response, 200, { code: deps.webAuth.pair() });
         return;
       }
-      if (request.method === 'POST' && url.pathname === '/web/session') {
-        const body = await readJson(request);
-        if (ownerPaused || logoutFlight) { send(response, 409, { error: 'owner_runtime_unavailable' }); return; }
-        const session = deps.webAuth.exchange(body.code);
-        if (!session) { send(response, 401, { error: 'pairing_expired' }); return; }
-        send(response, 200, { connected: true }, { 'set-cookie': `cindy_host_web=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200` });
+      if (request.method === 'POST' && ['/web/session', '/web/challenge'].includes(url.pathname)) {
+        const body = await readJson(request, 4096);
+        if (ownerPaused || logoutFlight || stopping || ownerDrainGeneration !== ingressOwnerDrain) {
+          send(response, 409, { error: 'owner_runtime_unavailable' }); return;
+        }
+        const origin = request.headers.origin;
+        const browser = (trust || deps.createWebLoginFlow) && origin && /^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? '');
+        if (url.pathname === '/web/challenge') {
+          if (browser && deps.isStartupSettled?.() === false) { send(response, 409, { error: 'starting' }); return; }
+          const challenge = browser && deps.webAuth.challenge(origin, body.publicKey);
+          if (!challenge) { send(response, 401, { error: 'pairing_required' }); return; }
+          send(response, 200, { challenge });
+          return;
+        }
+        const result = !browser ? { session: deps.webAuth.exchange(body.code) }
+          : body.challenge ? { session: deps.webAuth.resume(origin, body) }
+            : deps.webAuth.exchangeBrowser(body.code, origin, body.publicKey);
+        if (!result?.session) { send(response, 401, { error: 'pairing_expired' }); return; }
+        send(response, 200, { connected: true, ...(result.remembered && { remembered: true }) },
+          { 'set-cookie': sessionCookie(viaLan, result.session) });
         return;
       }
       if ((request.method === 'GET' || request.method === 'HEAD') && (url.pathname === '/connect' || url.pathname === '/connect.js'
         || (url.pathname === '/' && !isWebAuthorized(request, deps)))) {
         const script = url.pathname === '/connect.js';
         response.writeHead(200, { 'content-type': script ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        response.end(request.method === 'HEAD' ? undefined : script ? CONNECT_SCRIPT : CONNECT_PAGE);
+        response.end(request.method === 'HEAD' ? undefined : script ? buildConnectScript(Boolean(trust)) : CONNECT_PAGE);
         return;
       }
 
@@ -466,9 +617,45 @@ export function createHostServer(input) {
         return;
       }
 
+      if (request.method === 'POST' && url.pathname.startsWith('/api/auth/web-login/')) {
+        if (!deps.webAuth.accepts(request.headers.cookie)) { send(response, 401, { error: 'unauthorized' }); return; }
+        const body = await readJson(request, 16384);
+        const login = await browserLogin.handle(url.pathname.slice('/api/auth/web-login/'.length), body, request.headers);
+        if (!login) { send(response, 403, { error: 'PERMISSION_DENIED' }); return; }
+        send(response, 200, login.body, { 'cache-control': 'no-store',
+          ...(login.session && { 'set-cookie': sessionCookie(viaLan, login.session) }) });
+        return;
+      }
+
       if (request.method === 'POST' && url.pathname.startsWith('/api/')) {
         if (!isWebAuthorized(request, deps)) {
           send(response, 401, { error: 'unauthorized' }); return;
+        }
+        if (url.pathname === '/api/feishu/registration') {
+          const hold = deps.profileHoldGeneration?.();
+          const initiallyHeld = Boolean(deps.profileHold?.());
+          const body = await readJson(request, 2048).catch(() => null);
+          const result = await webFeishu.handle(body, request.headers, hold, () =>
+            !initiallyHeld && !request.aborted && !response.destroyed && !ownerRequestUnavailable()
+            && ingressOwnerDrain === ownerDrainGeneration);
+          send(response, result.status, result.body);
+          return;
+        }
+        if (url.pathname === '/api/billing/view' || url.pathname === '/api/storage/view' || url.pathname === '/api/settings/view') {
+          const settings = url.pathname === '/api/settings/view';
+          const billing = url.pathname === '/api/billing/view';
+          const hold = deps.profileHoldGeneration?.();
+          const held = !billing && Boolean(deps.profileHold?.());
+          await webSettingsView(request, response, deps, settings ? deps.webSettings : billing ? deps.webBilling : deps.webStorage,
+            settings ? 'SETTINGS_UNAVAILABLE' : billing ? 'BILLING_UNAVAILABLE' : 'STORAGE_UNAVAILABLE', () =>
+              !request.aborted && !response.destroyed && !ownerRequestUnavailable() && ingressOwnerDrain === ownerDrainGeneration
+              && (billing || (!held && !deps.profileHold?.() && hold === deps.profileHoldGeneration?.())), settings);
+          return;
+        }
+        if (url.pathname === '/api/device-link/control' || url.pathname === '/api/device-link/self') {
+          await webDeviceControl(request, response, deps, () => !request.aborted && !response.destroyed
+            && !ownerRequestUnavailable() && ingressOwnerDrain === ownerDrainGeneration, url.pathname === '/api/device-link/self');
+          return;
         }
         const skillEdit = url.pathname === hostIpcPath('skillhub:write-file') && isTrustedNativeClient();
         const sshTaskRequest = deps.sshTaskPort && isTrustedNativeClient()
@@ -482,7 +669,7 @@ export function createHostServer(input) {
           : skillEdit ? 6 * (1024 * 1024 + 32768) + 4096 : undefined);
         if (url.pathname === '/api/auth/logout') {
           const result = await logout();
-          send(response, 200, result, { 'set-cookie': 'cindy_host_web=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
+          send(response, 200, result, { 'set-cookie': sessionCookie(viaLan, '') });
           return;
         }
         const caller = deps.webAuth.caller?.(request.headers.cookie)
@@ -765,6 +952,7 @@ export function createHostServer(input) {
         const legacyPluginApprovals = localClient ? deps.legacyPluginApprovals?.() : undefined;
         const pluginChromium = localClient ? deps.pluginChromium?.() : undefined;
         send(response, 200, { ...health,
+          ...(localClient && lan?.address() && { lan: lan.address() }),
           ...(legacyPluginApprovals === undefined ? {} : { legacyPluginApprovals }),
           ...(pluginChromium === undefined ? {} : { pluginChromium }),
         });
@@ -829,7 +1017,14 @@ export function createHostServer(input) {
       activeRequests--;
       if (!activeRequests) finishRequestDrain?.();
     }
-  });
+  };
+  const server = createServer(handle);
+  if (input.lan) {
+    server.once('listening', () => {
+      lan = startLanWeb(input.lan, deps.webAuth, handle, error => server.emit('error', error));
+    });
+    server.once('close', () => lan?.close());
+  }
   const platformSockets = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024, perMessageDeflate: false });
   server.on('upgrade', (request, socket, head) => {
     if (request.headers[migration.header] !== undefined || request.url !== '/control/platform/socket' || stopping || ownerPaused || logoutFlight
@@ -859,12 +1054,15 @@ export function createHostServer(input) {
   };
   const stopServer = async (nativeHandoff) => {
     stopping = true;
+    browserLogin.clear();
     deps.migrationProgress?.finish();
     deps.platformClient?.()?.close();
     for (const socket of platformSockets.clients) socket.terminate();
     try {
       if (nativeHandoff) await nativeHandoff;
     } finally {
+      lan?.close();
+      lan = undefined;
       server.close();
       await Promise.all([cancelPendingAuth(), waitForRequests()]);
     }
@@ -886,7 +1084,7 @@ export function createHostServer(input) {
     ownerPaused = false;
     authDrain = undefined;
   };
-  server.once('close', () => unsubscribeSessions?.());
+  server.once('close', () => { webFeishu.clear(); browserLogin.clear(); unsubscribeSessions?.(); });
   return Object.assign(server, { stopAccepting, freezeOwnerRequests, pauseOwnerRequests, resumeOwnerRequests });
 }
 

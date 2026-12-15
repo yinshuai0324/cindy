@@ -10,8 +10,8 @@ export type ComparisonOffer = {
   current?: boolean;
   actionRef?: RefObject<HTMLButtonElement | null>;
   disabled?: boolean;
-  action: string;
-  onSelect: () => void;
+  action?: string;
+  onSelect?: () => void;
 };
 
 export type ComparisonPlan = {
@@ -30,9 +30,9 @@ export function PlanComparison({
   freeDisabled = false,
 }: {
   plans: ComparisonPlan[];
-  freeAction: string;
-  onViewModels: () => void;
-  onFreeAction: () => void;
+  freeAction?: string;
+  onViewModels?: () => void;
+  onFreeAction?: () => void;
   freeDisabled?: boolean;
 }) {
   const { t, i18n } = useTranslation();
@@ -114,14 +114,16 @@ export function PlanComparison({
             <p className="mb-3 text-11 leading-relaxed text-[var(--text-secondary)]">
               <Trans i18nKey="billing.comparison.topupUnlock" components={{ models: modelsLink }} />
             </p>
-            <button
-              type="button"
-              className={buttonClass}
-              disabled={freeDisabled}
-              onClick={onFreeAction}
-            >
-              {freeAction}
-            </button>
+            {onFreeAction ? (
+              <button
+                type="button"
+                className={buttonClass}
+                disabled={freeDisabled}
+                onClick={onFreeAction}
+              >
+                {freeAction}
+              </button>
+            ) : null}
           </div>
         </section>
         {selected.map(({ product, offers, entry, prices, action, actionEntry }) => {
@@ -228,17 +230,19 @@ export function PlanComparison({
                   )}
                 </ul>
               </div>
-              <div className="mt-auto">
-                <button
-                  type="button"
-                  ref={actionEntry.actionRef}
-                  disabled={action ? action.disabled : actionEntry.disabled || actionEntry.current}
-                  onClick={action?.onSelect ?? actionEntry.onSelect}
-                  className={buttonClass}
-                >
-                  {action?.action ?? actionEntry.action}
-                </button>
-              </div>
+              {action || actionEntry.onSelect ? (
+                <div className="mt-auto">
+                  <button
+                    type="button"
+                    ref={actionEntry.actionRef}
+                    disabled={action ? action.disabled : actionEntry.disabled || actionEntry.current}
+                    onClick={action?.onSelect ?? actionEntry.onSelect}
+                    className={buttonClass}
+                  >
+                    {action?.action ?? actionEntry.action}
+                  </button>
+                </div>
+              ) : null}
             </section>
           );
         })}

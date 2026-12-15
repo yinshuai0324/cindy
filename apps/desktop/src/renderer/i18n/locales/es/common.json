@@ -1308,6 +1308,7 @@
     "attentionCount": "Tareas que requieren atención: {{count}}"
   },
   "remoteDesktop": {
+    "headlessUnavailable": "Este Host no tiene un escritorio gráfico para compartir.",
     "windowsTitle": "Control de pantalla de bloqueo",
     "windowsready": "Habilitado para este proceso de Cindy. Si reinicias Cindy, se volverá a necesitar la autorización de un administrador.",
     "windowsmissing": "Permitir el control de la pantalla de bloqueo y las indicaciones del administrador. Se requiere autorización del administrador.",
@@ -2180,6 +2181,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "Usa la aplicación de escritorio de Cindy para esta acción.",
+    "browserReadOnly": "Esta vista es de solo lectura en el navegador. Usa la aplicación de escritorio de Cindy para hacer cambios.",
+    "browserLogs": "Ejecuta este comando en la terminal de Ubuntu para ver los registros del servicio.",
     "newChatDefaults": {
       "followLast": "Usar la última selección",
       "title": "Permiso predeterminado para nuevas tareas"
@@ -3411,6 +3415,7 @@
         "databaseSectionTitle": "Base de datos",
         "overviewTitle": "Descripción general del almacenamiento local",
         "overviewDescription": "Tu base de datos y la caché multimedia permanecen en esta computadora. Cindy no elimina tu historial automáticamente.",
+        "browserHint": "Consulta el uso del almacenamiento y las carpetas del equipo anfitrión. Desde el navegador no puedes eliminar archivos ni cambiar carpetas.",
         "locationsSectionTitle": "Ubicaciones de almacenamiento",
         "locationsSectionHint": "Los cambios solo se aplican a los elementos nuevos",
         "databaseThresholdStatus": "Base de datos al {{percent}} % del umbral de aviso ({{threshold}} G)",
@@ -3598,6 +3603,7 @@
     "voiceInput": {
       "title": "Voz",
       "description": "Configura la conversación por voz global, reconocimiento compartido (micrófono, idioma, huella vocal, diccionario) y dictado.",
+      "browserHint": "Consulta las preferencias de voz, el diccionario y el historial de transcripción de este equipo. Para usar el micrófono, iniciar una conversación de voz o cambiar los ajustes, abre Ajustes → Voz en la aplicación de escritorio de Cindy.",
       "saveFailed": "No se pudo guardar la configuración de entrada de voz: {{message}}",
       "sections": {
         "serviceSource": "Fuente de servicio",
@@ -3850,6 +3856,7 @@
             }
           },
           "editAriaLabel": "Editar entrada del diccionario",
+          "noSearchResults": "No hay entradas coincidentes.",
           "emptyAll": "Aún no hay entradas en el diccionario.",
           "emptyManual": "Aún no hay términos agregados manualmente.",
           "emptyAutomatic": "Aún no se han agregado términos automáticamente.",
@@ -8626,6 +8633,7 @@
           "toastFailed": "No se pudo solicitar la actualización. Inténtalo más tarde."
         }
       },
+      "hostPowerUnavailable": "Este Host no puede gestionar la energía del sistema. No se puede suspender ni reiniciar a distancia.",
       "remotePowerControl": "Permitir suspensión y reinicio remotos",
       "remotePowerControlHint": "Otros dispositivos de tu cuenta pueden suspender o reiniciar este equipo tras confirmar. Wake-on-LAN no necesita esta opción.",
       "wol": {
@@ -25178,6 +25186,8 @@
     "sidebar": "Saldo y planes",
     "settings": {
       "title": "Uso y facturación",
+      "browserHint": "Aquí puedes consultar los planes y tu saldo. Para comprar o gestionar un plan, inicia sesión con la misma cuenta en la aplicación de escritorio de Cindy y ve a Ajustes → Proveedores de modelos.",
+      "openDesktop": "Abrir Cindy para escritorio",
       "supportHint": "¿Tienes algún problema? Escribe a {{email}} para obtener ayuda.",
       "subscriptionCard": {
         "title": "Plan actual",

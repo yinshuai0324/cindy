@@ -1308,6 +1308,7 @@
     "attentionCount": "Tâches nécessitant votre attention : {{count}}"
   },
   "remoteDesktop": {
+    "headlessUnavailable": "Ce Host ne dispose pas de bureau graphique à partager.",
     "windowsTitle": "Contrôle de l'écran de verrouillage",
     "windowsready": "Activé pour ce processus Cindy. Un redémarrage de Cindy nécessitera à nouveau l'autorisation administrateur.",
     "windowsmissing": "Autoriser le contrôle de l'écran de verrouillage et des invites administrateur. L'autorisation administrateur est requise.",
@@ -2180,6 +2181,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "Utilisez l’application de bureau Cindy pour cette action.",
+    "browserReadOnly": "Cette vue est en lecture seule dans le navigateur. Utilisez l’application de bureau Cindy pour la modifier.",
+    "browserLogs": "Exécutez cette commande dans le terminal Ubuntu pour consulter les journaux du service.",
     "newChatDefaults": {
       "followLast": "Reprendre le dernier choix",
       "title": "Autorisation par défaut des nouvelles tâches"
@@ -3411,6 +3415,7 @@
         "databaseSectionTitle": "Base de données",
         "overviewTitle": "Aperçu du stockage local",
         "overviewDescription": "Votre base de données et votre cache multimédia restent sur cet ordinateur. Cindy ne supprime pas votre historique automatiquement.",
+        "browserHint": "Consultez l’espace utilisé et les dossiers de l’hôte. Vous ne pouvez pas supprimer de fichiers ni modifier les dossiers depuis le navigateur.",
         "locationsSectionTitle": "Emplacements de stockage",
         "locationsSectionHint": "Les modifications ne s’appliquent qu’aux nouveaux éléments",
         "databaseThresholdStatus": "Base de données à {{percent}} % du seuil de rappel ({{threshold}} G)",
@@ -3598,6 +3603,7 @@
     "voiceInput": {
       "title": "Voix",
       "description": "Configure la conversation vocale globale, la reconnaissance partagée (micro, langue, empreinte vocale, dictionnaire) et la dictée.",
+      "browserHint": "Consultez ici les préférences vocales, le dictionnaire et l’historique de transcription de cet hôte. Pour utiliser le micro, lancer une conversation vocale ou modifier les réglages, ouvrez Paramètres → Voix dans l’application de bureau Cindy.",
       "saveFailed": "Impossible d'enregistrer les paramètres de saisie vocale : {{message}}",
       "sections": {
         "serviceSource": "Source du service",
@@ -3850,6 +3856,7 @@
             }
           },
           "editAriaLabel": "Modifier l'entrée du dictionnaire",
+          "noSearchResults": "Aucune entrée correspondante.",
           "emptyAll": "Aucune entrée dans le dictionnaire pour le moment.",
           "emptyManual": "Aucun terme ajouté manuellement pour le moment.",
           "emptyAutomatic": "Aucun terme ajouté automatiquement pour le moment.",
@@ -8626,6 +8633,7 @@
           "toastFailed": "Impossible de demander la mise à jour. Réessayez plus tard."
         }
       },
+      "hostPowerUnavailable": "Ce Host ne gère pas l’alimentation du système. La mise en veille et le redémarrage à distance sont indisponibles.",
       "remotePowerControl": "Autoriser la mise en veille et le redémarrage à distance",
       "remotePowerControlHint": "Les autres appareils de votre compte peuvent mettre cet ordinateur en veille ou le redémarrer après confirmation. Wake-on-LAN n’en a pas besoin.",
       "wol": {
@@ -25178,6 +25186,8 @@
     "sidebar": "Solde et forfaits",
     "settings": {
       "title": "Consommation et facturation",
+      "browserHint": "Consultez les offres et votre solde ici. Pour souscrire ou gérer un abonnement, connectez-vous avec le même compte dans l’application de bureau Cindy et accédez à Paramètres → Fournisseurs de modèles.",
+      "openDesktop": "Ouvrir Cindy sur le bureau",
       "supportHint": "Vous rencontrez un problème ? Contactez {{email}} pour obtenir de l’aide.",
       "subscriptionCard": {
         "title": "Forfait actuel",

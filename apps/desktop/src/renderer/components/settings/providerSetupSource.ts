@@ -1,3 +1,4 @@
+import { isBrowserHostClient } from '@/lib/isBrowserHostClient';
 import { createContext, useContext, type ReactNode } from 'react';
 import type { AgentKind, ProviderView } from '@cindy/model-providers';
 
@@ -31,7 +32,7 @@ export interface ProviderSetupSource {
 }
 
 export const localProviderSetup: Omit<ProviderSetupSource, 'localAccountLogin'> = {
-  localRuntimes: true,
+  get localRuntimes() { return !isBrowserHostClient(); },
   listProviderPresets: () => window.electronAPI.maker.listProviderPresets(),
   scanLocalCli: () => window.electronAPI.maker.scanLocalCli(),
   readProvider: async (providerId) =>

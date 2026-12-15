@@ -196,6 +196,43 @@ describe('settings discoverability regressions', () => {
       }
     },
   );
+  it('indexes the browser catalog and service logs without desktop-only setup or credentials', () => {
+    const documents = buildSettingsSearchDocuments(searchI18n.t, TAB_IDS, {
+      ...searchContext, browser: true, mode: 'cloud', platform: 'linux',
+    });
+    const ids = documents.map(({ entry }) => entry.id);
+    expect(ids).toContain('plugins');
+    expect(ids).toContain('settings.about.logsDirLabel');
+    expect(ids).toContain('settings.about.hostVersionLabel');
+    for (const id of ['general.myQrCode', 'general.setupMigration', 'settings.memory.tidy.label',
+      'settings.about.logUpload.uploadLabel', 'settings.about.logUpload.crashAutoLabel', 'remoteControl.sshAccess']) {
+      expect(ids).not.toContain(id);
+    }
+  });
+
+  it('keeps storage usage and locations searchable without desktop maintenance actions in browsers', () => {
+    const documents = buildSettingsSearchDocuments(searchI18n.t, ['storage'], { ...searchContext, storageReadOnly: true });
+    const ids = documents.map(({ entry }) => entry.id);
+    expect(ids).toContain('settings.about.storage.databaseSectionTitle');
+    expect(ids).toContain('storage.dialogueDirectory');
+    expect(ids).toContain('storage.taskExportDirectory');
+    expect(ids).not.toContain('settings.about.storage.cleanupLabel');
+    expect(ids).not.toContain('settings.about.storage.dbSlimmingLabel');
+    expect(ids).not.toContain('settings.worktreeRecycle.title');
+    expect(ids).not.toContain('task-management');
+  });
+
+  it('only offers mounted voice settings in the read-only browser view', () => {
+    const documents = buildSettingsSearchDocuments(searchI18n.t, ['voice-input'], { ...searchContext, voiceReadOnly: true });
+    expect(documents.map(({ entry }) => entry.id).sort()).toEqual([
+      'voiceInput',
+      'settings.voiceInput.conversation.mode.label',
+      'settings.voiceInput.language.label',
+      'settings.voiceInput.refinement.dictionary.label',
+      'settings.voiceInput.history.label',
+    ].sort());
+  });
+
   it.each([false, true])('filters refinement children with refinementEnabled=%s', (voiceRefinementEnabled) => {
     const documents = buildSettingsSearchDocuments(searchI18n.t, TAB_IDS, { ...searchContext, voiceRefinementEnabled });
     for (const lng of ['zh-CN', 'en']) {

@@ -1,3 +1,4 @@
+import { isBrowserHostClient } from '@/lib/isBrowserHostClient';
 import {
   useCallback,
   useEffect,
@@ -536,7 +537,7 @@ function MemoryDetail({
       <div className="mt-4 text-14 leading-[1.75] text-[var(--text-primary)]">
         <MarkdownRenderer workingDir="" content={detail.body} allowPrivilegedLinks={false} />
       </div>
-      <div className="mt-6 flex items-center gap-2 border-t border-[var(--border-default)] pt-4">
+      {!isBrowserHostClient() && <div className="mt-6 flex items-center gap-2 border-t border-[var(--border-default)] pt-4">
         <Button variant="secondary" size="md" onClick={onEdit} disabled={busy}>
           <PenLine size={14} aria-hidden="true" />
           {t('bots.memory.edit')}
@@ -551,7 +552,7 @@ function MemoryDetail({
         >
           {t('bots.memory.delete')}
         </Button>
-      </div>
+      </div>}
     </article>
   );
 }

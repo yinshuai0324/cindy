@@ -1,3 +1,4 @@
+import { isBrowserHostClient } from '@/lib/isBrowserHostClient';
 import { deviceDisplayName } from '@/lib/deviceName';
 import { ProviderShareVisibilitySection } from './ProviderShareVisibilitySection';
 import { SubscriptionFastSetting } from './SubscriptionFastSetting';
@@ -46,7 +47,23 @@ import { useShareTimeFormat } from './useShareTimeFormat';
 
 export type { ProviderShareGate };
 
-export function ProviderShareManagePage({
+export function ProviderShareManagePage(props: Parameters<typeof ShareManagement>[0]) {
+  const { t } = useTranslation();
+  if (!props.deviceId && isBrowserHostClient()) {
+    return (
+      <div className="flex h-full flex-col items-start gap-4" data-testid="provider-share-manage">
+        <Button variant="secondary" size="sm" onClick={props.onBack}>
+          <ArrowLeft size={16} aria-hidden /> {props.backLabel ?? t('settings.providers.title')}
+        </Button>
+        <h2 className={SETTINGS_PAGE_TITLE_CLASS}>{t('providerGroup.page.title', { provider: props.providerName })}</h2>
+        <p className="text-13 text-[var(--text-secondary)]">{t('settings.desktopRequired')}</p>
+      </div>
+    );
+  }
+  return <ShareManagement {...props} />;
+}
+
+function ShareManagement({
   providerId,
   providerName,
   providerIcon,

@@ -1290,6 +1290,7 @@
     "attentionCount": "Sessions needing attention: {{count}}"
   },
   "remoteDesktop": {
+    "headlessUnavailable": "This Host has no graphical desktop to share.",
     "windowsTitle": "Lock screen control",
     "windowsready": "Enabled for this Cindy process. Restarting Cindy requires administrator authorization again.",
     "windowsmissing": "Allow control of the lock screen and administrator prompts. Administrator authorization is required.",
@@ -2132,6 +2133,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "Use the Cindy desktop app for this action.",
+    "browserReadOnly": "This view is read-only in the browser. Use the Cindy desktop app to make changes.",
+    "browserLogs": "Run this command in your Ubuntu terminal to view service logs.",
     "newChatDefaults": {
       "followLast": "Use last selection",
       "title": "Default permission for new sessions"
@@ -3363,6 +3367,7 @@
         "databaseSectionTitle": "Database",
         "overviewTitle": "Local storage overview",
         "overviewDescription": "Your database and media cache stay on this computer. Cindy does not delete your history automatically.",
+        "browserHint": "View storage usage and folders on the host. You can’t delete files or change folders from the browser.",
         "locationsSectionTitle": "Storage locations",
         "locationsSectionHint": "Changes apply to new items only",
         "databaseThresholdStatus": "Database at {{percent}}% of {{threshold}} G reminder threshold",
@@ -3550,6 +3555,7 @@
     "voiceInput": {
       "title": "Voice",
       "description": "Configure global voice conversation, shared recognition capabilities (microphone, language, voiceprint, dictionary), and dictation preferences.",
+      "browserHint": "View this host’s voice preferences, dictionary and transcription history here. To use the microphone, start a voice conversation or change settings, open Settings → Voice in the Cindy desktop app.",
       "saveFailed": "Could not save voice input settings: {{message}}",
       "sections": {
         "serviceSource": "Service source",
@@ -3802,6 +3808,7 @@
             }
           },
           "editAriaLabel": "Edit dictionary entry",
+          "noSearchResults": "No matching entries.",
           "emptyAll": "No dictionary entries yet.",
           "emptyManual": "No manually added terms yet.",
           "emptyAutomatic": "No automatically added terms yet.",
@@ -8535,6 +8542,7 @@
           "toastFailed": "Couldn’t request the update. Try again later."
         }
       },
+      "hostPowerUnavailable": "This Host cannot manage system power, so remote sleep and restart are unavailable.",
       "remotePowerControl": "Allow remote sleep and restart",
       "remotePowerControlHint": "Other devices on your account can put this computer to sleep or restart it after confirmation. Wake-on-LAN doesn’t need this.",
       "wol": {
@@ -24893,6 +24901,8 @@
     "sidebar": "Balance & Plans",
     "settings": {
       "title": "Usage and billing",
+      "browserHint": "View plans and your balance here. To buy or manage a plan, sign in to the Cindy desktop app with the same account and go to Settings → Model providers.",
+      "openDesktop": "Open Cindy desktop",
       "supportHint": "Having trouble? Contact {{email}} for help.",
       "subscriptionCard": {
         "title": "Current plan",

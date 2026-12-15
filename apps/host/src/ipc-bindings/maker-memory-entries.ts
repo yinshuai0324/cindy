@@ -62,13 +62,13 @@ export const MAKER_MEMORY_ENTRIES_RESULT_FIELDS: HostIpcResultFields = {
   },
 };
 
-export function makerMemoryEntriesIpcBindings({ memoryEntries: deps }: MakerMemoryEntriesDeps): Record<string, HostIpcBinding> {
+export function createMemoryEntryServiceFactory(deps: MakerMemoryEntriesDeps['memoryEntries']) {
   function assertNotHeld() {
     const held = deps.profileHold();
     if (held) throw holdError(held);
   }
 
-  function serviceFor(ctx: HostIpcHandlerContext, mode: 'read' | 'write') {
+  return function serviceFor(ctx: Pick<HostIpcHandlerContext, 'owner' | 'signal'>, mode: 'read' | 'write') {
     ctx.signal.throwIfAborted();
     const ownerId = ctx.owner.dataOwnerId;
     const db = getCurrentDbClientSnapshot();
@@ -100,8 +100,11 @@ export function makerMemoryEntriesIpcBindings({ memoryEntries: deps }: MakerMemo
       },
       captureOwner: () => ({ assertCurrent }),
     });
-  }
+  };
+}
 
+export function makerMemoryEntriesIpcBindings({ memoryEntries: deps }: MakerMemoryEntriesDeps): Record<string, HostIpcBinding> {
+  const serviceFor = createMemoryEntryServiceFactory(deps);
   return {
     'maker:memory-entries:delete': async ([body], ctx) => {
       await serviceFor(ctx, 'write').delete(body);

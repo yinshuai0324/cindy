@@ -4,6 +4,7 @@ export const taskManagementSettings = defineSettings({
   page: {
     id: 'task-management',
     tab: 'storage',
+    isVisible: context => !context.storageReadOnly,
     targetId: 'settings-task-auto-archive-section',
     titleKey: 'taskManagement.archive',
     sectionKey: 'settings.tabs.storage',
@@ -12,6 +13,7 @@ export const taskManagementSettings = defineSettings({
   enabled: {
     id: 'task-management.autoArchive',
     tab: 'storage',
+    isVisible: context => !context.storageReadOnly,
     targetId: 'settings-task-auto-archive',
     titleKey: 'taskManagement.enabled',
     descriptionKey: 'taskManagement.description',
@@ -21,6 +23,7 @@ export const taskManagementSettings = defineSettings({
   days: {
     id: 'task-management.archiveDays',
     tab: 'storage',
+    isVisible: context => !context.storageReadOnly,
     targetId: 'settings-task-archive-days',
     titleKey: 'taskManagement.days',
     descriptionKey: 'taskManagement.daysHint',

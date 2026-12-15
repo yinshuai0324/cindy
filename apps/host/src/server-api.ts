@@ -117,3 +117,41 @@ export async function requestAccountDeviceDirectory(
   guard?.assertCurrent();
   return result;
 }
+
+export function createWebSelfDevice(
+  request: ReturnType<typeof createHostServerApi>, baseUrl: string, deviceId: string, assertWritable: () => void,
+) {
+  return {
+    deviceId,
+    async read(guard: DeviceDirectoryReadGuard) {
+      const directory = await requestAccountDeviceDirectory(request, baseUrl, guard);
+      const self = directory.devices?.find(device => device.deviceId === deviceId);
+      if (!self) return null;
+      return {
+        deviceId, isSelf: true,
+        name: self.name?.trim() || self.selfName?.trim() || '',
+        platform: self.platform ?? process.platform, app: self.app,
+        appVersion: self.appVersion ?? null, lastSeenAt: self.lastSeenAt ?? null,
+        online: self.online === true, busy: self.busy === true,
+        remoteControlEnabled: self.remoteControlEnabled === true, controlEnabled: true,
+      };
+    },
+    async rename(name: string | null, guard: DeviceDirectoryReadGuard) {
+      const check = () => { guard.assertCurrent(); assertWritable(); };
+      check();
+      const result = await request<{ deviceId: string; name: string }>(
+        `/api/device-link/devices/${encodeURIComponent(deviceId)}`,
+        {
+          baseUrl, method: 'PATCH', body: { name }, cache: 'no-store', timeoutMs: 10_000,
+          signal: guard.signal, beforeDispatch: check, skipAutoRefresh: true, skipSessionInvalidation: true,
+          logLabel: '/api/device-link/devices/self', redactErrorDetails: true, transientGatewayRetries: 0,
+        },
+      );
+      guard.assertCurrent();
+      if (result?.deviceId !== deviceId || typeof result.name !== 'string' || !result.name.trim()) {
+        throw new Error('INVALID_RENAMED_DEVICE');
+      }
+      return { deviceId, name: result.name };
+    },
+  };
+}

@@ -1290,6 +1290,7 @@
     "attentionCount": "Tugas yang perlu ditangani: {{count}}"
   },
   "remoteDesktop": {
+    "headlessUnavailable": "Host ini tidak memiliki desktop grafis untuk dibagikan.",
     "windowsTitle": "Kontrol layar kunci",
     "windowsready": "Aktif untuk proses Cindy saat ini. Setelah Cindy dimulai ulang, otorisasi admin diperlukan lagi.",
     "windowsmissing": "Mengizinkan kontrol layar kunci dan prompt admin; memerlukan otorisasi admin.",
@@ -2129,6 +2130,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "Gunakan aplikasi desktop Cindy untuk tindakan ini.",
+    "browserReadOnly": "Tampilan ini hanya dapat dibaca di browser. Gunakan aplikasi desktop Cindy untuk melakukan perubahan.",
+    "browserLogs": "Jalankan perintah ini di terminal Ubuntu untuk melihat log layanan.",
     "newChatDefaults": {
       "followLast": "Gunakan pilihan terakhir",
       "title": "Izin bawaan untuk tugas baru"
@@ -3360,6 +3364,7 @@
         "databaseSectionTitle": "Basis data",
         "overviewTitle": "Ringkasan penyimpanan lokal",
         "overviewDescription": "Basis data dan cache media disimpan di komputer ini; Cindy tidak menghapus riwayat secara otomatis.",
+        "browserHint": "Lihat penggunaan penyimpanan dan folder di host. Anda tidak dapat menghapus file atau mengubah folder dari browser.",
         "locationsSectionTitle": "Lokasi penyimpanan",
         "locationsSectionHint": "Perubahan hanya berlaku untuk item baru",
         "databaseThresholdStatus": "Basis data mencapai {{percent}}% dari ambang pengingat {{threshold}} G",
@@ -3547,6 +3552,7 @@
     "voiceInput": {
       "title": "Input suara",
       "description": "Atur bahasa pengenalan, mikrofon, pintasan, penyempurnaan suara, dan pembisuan saat input suara.",
+      "browserHint": "Lihat preferensi suara, kamus, dan riwayat transkripsi host ini. Untuk memakai mikrofon, memulai percakapan suara, atau mengubah pengaturan, buka Pengaturan → Suara di aplikasi desktop Cindy.",
       "saveFailed": "Pengaturan input suara gagal disimpan: {{message}}",
       "sections": {
         "serviceSource": "Sumber layanan",
@@ -3799,6 +3805,7 @@
             }
           },
           "editAriaLabel": "Ubah entri kamus",
+          "noSearchResults": "Tidak ada entri yang cocok.",
           "emptyAll": "Belum ada entri kamus.",
           "emptyManual": "Belum ada kata yang ditambahkan manual.",
           "emptyAutomatic": "Belum ada kata yang ditambahkan otomatis.",
@@ -8521,6 +8528,7 @@
           "toastFailed": "Tidak dapat meminta pembaruan. Coba lagi nanti."
         }
       },
+      "hostPowerUnavailable": "Host ini tidak dapat mengelola daya sistem. Mode tidur dan mulai ulang jarak jauh tidak tersedia.",
       "remotePowerControl": "Izinkan tidur dan mulai ulang jarak jauh",
       "remotePowerControlHint": "Perangkat lain di akun Anda dapat membuat komputer ini tidur atau mulai ulang setelah konfirmasi. Wake-on-LAN tidak memerlukan ini.",
       "wol": {
@@ -24853,6 +24861,8 @@
     "sidebar": "Saldo & Paket",
     "settings": {
       "title": "Penggunaan dan tagihan",
+      "browserHint": "Lihat paket dan saldo di sini. Untuk membeli atau mengelola paket, masuk ke aplikasi desktop Cindy dengan akun yang sama dan buka Pengaturan → Penyedia model.",
+      "openDesktop": "Buka Cindy desktop",
       "supportHint": "Ada masalah? Hubungi {{email}} untuk bantuan.",
       "subscriptionCard": {
         "title": "Paket saat ini",

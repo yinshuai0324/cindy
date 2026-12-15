@@ -32,6 +32,42 @@ Cindy is a **free, open-source (Apache-2.0) AI agent for your computers and phon
 When the work grows, she leads a team of agents that can work in separate Git
 worktrees, follows pull requests, takes tasks from chat apps and runs automations.
 
+## Install the China edition of Cindy Host on headless Ubuntu
+
+This fork includes a [native installer](scripts/install-cindy-host.sh) for **Ubuntu 24.04 LTS with systemd, x86_64 or ARM64**. Sign in as the regular user who runs your AI tools. The initial source build needs sudo for system packages and internet access for the source, Node.js and build dependencies. No Docker, desktop or browser is required on the server.
+
+```bash
+curl -fL --retry 3 -o install-cindy-host.sh https://raw.githubusercontent.com/yinshuai0324/cindy/feat/host-management/scripts/install-cindy-host.sh
+bash install-cindy-host.sh
+export PATH="$HOME/.local/bin:$PATH"
+cindy-host status
+```
+
+The script sets up the `cindy-host-cn.service` systemd user service. Install and sign in to Codex or Claude Code separately. Run `cindy-host install` to detect them again later. If needed, set `CINDY_HOST_CODEX_BIN` and `CINDY_HOST_CLAUDE_BIN` to absolute executable paths before installation. Keep `~/.local/bin` on your PATH in new shells.
+
+### Pair a browser and sign in
+
+1. Open the printed HTTPS link on a computer or phone on the same trusted LAN. By default the host uses a private IPv4 address and port 3458. Verify the self-signed certificate against the SHA-256 fingerprint printed on the server. Keep the port off the public internet.
+2. The link authorizes browser access to your host. Keep it private. It expires after 60 seconds or one use. Run `cindy-host pair` on Ubuntu for another link or a new browser.
+3. Sign in to Cindy China in the paired browser or run `cindy-host login` on Ubuntu for WeChat sign-in. Browser pairing, Cindy sign-in and CLI authentication are separate.
+
+On hosts with multiple interfaces use `cindy-host install --lan-ip 192.168.1.10 --lan-port 3458` with your own LAN address. For SSH only, use `bash install-cindy-host.sh --local-only` on first install or `cindy-host install --local-only` later. Keep the following tunnel open on your client computer. Run `cindy-host pair --local-port 3456` on Ubuntu and open the printed loopback link on the client.
+
+```bash
+ssh -N -L 3456:127.0.0.1:3456 user@ubuntu
+```
+
+### Manage and update the service
+
+| Run on Ubuntu | Purpose |
+| --- | --- |
+| `cindy-host status` / `cindy-host version` | Check health, detected engines and installed versions |
+| `cindy-host update` | Update from this fork’s `feat/host-management` branch and restart after your tasks finish |
+| `cindy-host rollback` | Restore the previous working program version while keeping current data |
+| `cindy-host restart` | Restart and check readiness |
+| `journalctl --user -u cindy-host-cn.service -n 100 --no-pager` | View recent logs locally. Redact private data before sharing |
+| `cindy-host uninstall` | Remove the service and builds while retaining the manager, settings, account, keyring and projects |
+
 ## At a glance
 
 | | What Cindy does |

@@ -450,6 +450,38 @@ describe('BillingPage remote catalog rendering', () => {
     });
   });
 
+  it('compares plans and hands off to desktop without requesting order data in a browser', async () => {
+    routerState.search = 'tab=billing&intent=subscribe';
+    Object.assign(window.electronAPI, { hostConnection: { client: 'browser' } });
+    render(<BillingPage />);
+    expect(await screen.findByRole('heading', { name: 'Configured subscription' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'billing.settings.openDesktop' }).getAttribute('href'))
+      .toBe('cindy://settings/providers');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(window.electronAPI.billing.listPaymentHistory).not.toHaveBeenCalled();
+    expect(window.electronAPI.billing.listPurchasedGiftCards).not.toHaveBeenCalled();
+    expect(checkout.startSubscription).not.toHaveBeenCalled();
+  });
+
+  it('lets a browser retry an unavailable catalog without starting checkout', async () => {
+    Object.assign(window.electronAPI, { hostConnection: { client: 'browser' } });
+    vi.mocked(window.electronAPI.billing.getCatalog).mockRejectedValueOnce(new Error('offline'));
+    render(<BillingPage />);
+    expect(await screen.findByText('billing.catalog.errorTitle')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'billing.actions.refreshCatalog' }));
+    expect(await screen.findByRole('heading', { name: 'Configured subscription' })).toBeTruthy();
+    expect(checkout.startSubscription).not.toHaveBeenCalled();
+  });
+
+  it('keeps the rest of billing usable when a legacy bridge returns an array for history', async () => {
+    vi.mocked(window.electronAPI.billing.listPaymentHistory).mockResolvedValueOnce(
+      JSON.parse('[]'),
+    );
+    render(<BillingPage />);
+    expect(await screen.findByText('billing.orders.history.loadFailed')).toBeTruthy();
+    expect(screen.getByText('billing.balance.plan')).toBeTruthy();
+  });
+
   it('opens Usage history from the balance usage section', async () => {
     routerState.search = 'tab=billing';
     render(<BillingPage />);

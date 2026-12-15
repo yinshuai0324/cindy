@@ -73,6 +73,7 @@ export function LogUploadPreviewDialog({
     try {
       const result = await window.electronAPI.previewManualLogUpload();
       if (requestIdRef.current !== requestId) return;
+      if (!Array.isArray(result?.records)) throw new Error('INVALID_LOG_PREVIEW');
       setPreview(result);
       setVisibleCount(PAGE_SIZE);
     } catch {

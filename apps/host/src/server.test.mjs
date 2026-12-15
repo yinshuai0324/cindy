@@ -12,6 +12,8 @@ import { createPlatformClientBridge } from './platform/client-bridge.ts';
 import { createHostPlatformRpc } from '@cindy/maker-shared/host-platform-rpc';
 
 import { createHostServer } from './server.mjs';
+import { createWebSelfDevice } from './server-api.ts';
+import { createWebBillingReads } from './ipc-bindings/billing.ts';
 import { HOST_IM_STATUS_INVALIDATED } from '../../desktop/src/shared/imClientControl.ts';
 import { pinMaintenanceControl, publishHostEndpoint, readHostProcessStatus } from './control.mjs';
 import Database from 'better-sqlite3';
@@ -712,6 +714,70 @@ test('task plugin settings require the pinned desktop client and obey the profil
   assert.deepEqual(calls, [['task', undefined], ['task', {}]]);
 });
 
+test('remembered browser proves possession after restart without extending a code or a session', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cindy-browser-trust-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let owner = 'fixture-user-a';
+  const start = () => withServer(t, {
+    browserTrustDir: dir, isOwnerReady: () => true,
+    readSessionOwnerStamp: () => ({ dataOwnerId: owner }),
+  });
+  const { subtle } = globalThis.crypto;
+  const keys = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+  const publicKey = Buffer.from(await subtle.exportKey('spki', keys.publicKey)).toString('base64');
+  const sign = async challenge => Buffer.from(await subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' }, keys.privateKey, Buffer.from(challenge),
+  )).toString('base64');
+  const local = { authorization: `Bearer ${TOKEN}` };
+  const post = (request, route, data, headers = {}) => request(route, {
+    method: 'POST', headers: { host: '127.0.0.1:3456', origin: 'http://127.0.0.1:3456', 'content-type': 'application/json', ...headers }, body: JSON.stringify(data),
+  });
+  const first = await start();
+  assert.equal((await post(first, '/web/challenge', { publicKey })).status, 401);
+  const { code } = (await post(first, '/web/pair', {}, local)).body;
+  const connected = await post(first, '/web/session', { code, publicKey });
+  assert.equal(connected.status, 200);
+  assert.equal(connected.body.remembered, true);
+  assert.equal((await post(first, '/web/session', { code, publicKey })).status, 401);
+  const cookie = connected.headers.get('set-cookie').split(';')[0];
+  const trustFile = path.join(dir, 'host-web-browsers.json');
+  const saved = fs.readFileSync(trustFile, 'utf8');
+  for (const value of [publicKey, owner, code, TOKEN, cookie.split('=')[1]]) assert.ok(!saved.includes(value));
+  if (process.platform !== 'win32') assert.equal(fs.statSync(trustFile).mode & 0o077, 0);
+
+  const next = await start();
+  const challenge = () => post(next, '/web/challenge', { publicKey });
+  const proof = (nonce, signature) => post(next, '/web/session', { publicKey, challenge: nonce, signature });
+  assert.equal((await post(next, '/api/sessions/list', {}, { cookie })).status, 401);
+  assert.equal((await post(next, '/web/challenge', { publicKey }, { origin: 'https://other.invalid' })).status, 403);
+  owner = 'fixture-user-b';
+  assert.equal((await challenge()).status, 401);
+  owner = 'fixture-user-a';
+  const bad = (await challenge()).body.challenge;
+  assert.equal((await proof(bad, await sign('wrong'))).status, 401);
+  assert.equal((await proof(bad, await sign(bad))).status, 401);
+  const nonce = (await challenge()).body.challenge;
+  const signature = await sign(nonce);
+  const resumed = await proof(nonce, signature);
+  assert.equal(resumed.status, 200);
+  const header = resumed.headers.get('set-cookie');
+  assert.match(header, /HttpOnly; SameSite=Strict; Path=\/; Max-Age=43200/);
+  const renewed = header.split(';')[0];
+  assert.notEqual(renewed, cookie);
+  assert.equal((await proof(nonce, signature)).status, 401);
+  assert.equal((await post(next, '/api/sessions/list', {}, { cookie: renewed })).status, 200);
+  assert.equal((await post(next, '/web/revoke', {}, { cookie: renewed })).status, 401);
+  const pending = (await challenge()).body.challenge;
+  assert.equal((await post(next, '/web/revoke', {}, local)).status, 200);
+  assert.equal((await proof(pending, await sign(pending))).status, 401);
+  assert.equal((await post(next, '/api/sessions/list', {}, { cookie: renewed })).status, 401);
+  assert.equal((await post(await start(), '/web/challenge', { publicKey })).status, 401);
+  const fresh = (await post(next, '/web/pair', {}, local)).body.code;
+  assert.equal((await post(next, '/web/session', { publicKey, code: fresh })).body.remembered, true);
+  assert.equal((await post(next, '/logout', {}, local)).status, 200);
+  assert.equal((await post(await start(), '/web/challenge', { publicKey })).status, 401);
+});
+
 test('expired pairing codes and browser sessions cannot authorize a client', () => {
   let now = 0;
   const auth = createWebAuth({ now: () => now });
@@ -722,6 +788,345 @@ test('expired pairing codes and browser sessions cannot authorize a client', () 
   assert.equal(auth.accepts(`cindy_host_web=${session}`), true);
   now += 12 * 60 * 60_000;
   assert.equal(auth.accepts(`cindy_host_web=${session}`), false);
+});
+
+test('the paired terminal preference is separately gated and never accepts terminal commands', async t => {
+  const webAuth = createWebAuth();
+  const owner = { dataOwnerId: 'owner', ownerGeneration: 4, instanceId: 'host' };
+  const writes = [];
+  const state = { enabled: true, status: 'online', controllers: [], remoteTerminalEnabled: false };
+  const deps = { webAuth, webDeviceControl: true, isOwnerReady: () => true, instanceId: owner.instanceId,
+    readSessionOwnerStamp: () => owner, remoteControl: async action => { assert.equal(action, 'status'); return state; } };
+  const closed = await withServer(t, deps);
+  const request = await withServer(t, { ...deps, setWebRemoteTerminal: async enabled => {
+    writes.push(enabled);
+    state.remoteTerminalEnabled = enabled;
+    return state;
+  } });
+  const headers = { host: '127.0.0.1:3456', origin: 'http://127.0.0.1:3456', 'content-type': 'application/json',
+    cookie: 'cindy_host_web=' + webAuth.exchange(webAuth.pair()) };
+  const post = (body, run = request) => run('/api/device-link/control', { method: 'POST', headers, body: JSON.stringify(body) });
+  const on = { ...owner, remoteTerminalEnabled: true };
+  assert.equal((await post(on, closed)).status, 403);
+  assert.equal((await post({ ...on, instanceId: 'stale' })).status, 409);
+  assert.equal((await post({ ...on, ownerGeneration: 5 })).status, 409);
+  assert.equal((await post({ ...on, remoteTerminalEnabled: 1 })).status, 400);
+  assert.equal((await post({ ...on, enabled: true })).status, 400);
+  assert.equal((await post({ ...on, op: 'open' })).status, 400);
+  assert.equal((await post({ ...owner, remotePowerControlEnabled: true })).status, 400);
+  assert.equal((await post({ ...owner, remoteDesktopEnabled: true })).status, 400);
+  assert.deepEqual(writes, []);
+  assert.equal((await post(on)).body.remoteTerminalEnabled, true);
+  assert.equal((await post({ dataOwnerId: owner.dataOwnerId })).body.remoteTerminalEnabled, true);
+  assert.equal((await post({ ...owner, remoteTerminalEnabled: false })).body.remoteTerminalEnabled, false);
+  assert.deepEqual(writes, [true, false]);
+  webAuth.clear();
+  assert.equal((await post(on)).status, 401);
+});
+
+test('browser Feishu registration requires same-origin pairing and rejects credentials, foreign runs and stale owners', async t => {
+  const webAuth = createWebAuth();
+  const session = () => 'cindy_host_web=' + webAuth.exchange(webAuth.pair());
+  const headers = { host: '127.0.0.1:3456', origin: 'http://127.0.0.1:3456', 'content-type': 'application/json', cookie: session() };
+  const owner = { dataOwnerId: 'owner', ownerGeneration: 2 };
+  let held = false;
+  const calls = [];
+  const request = await withServer(t, { webAuth, isOwnerReady: () => true, readSessionOwnerStamp: () => owner,
+    profileHold: () => held, feishuControl(input, scope) {
+      calls.push([input.action, scope.nativeClient]);
+      return { status: { kind: 'idle' }, service: 'feishu', appId: null, appSecret: 'hidden', ownerOpenId: 'hidden' };
+    },
+    webFeishuFetch: async () => Response.json({ device_code: 'hidden', user_code: 'example', expires_in: 60 }),
+  });
+  const post = (args, override = {}) => request('/api/feishu/registration', {
+    method: 'POST', headers: { ...headers, ...override }, body: JSON.stringify({ ...owner, ...args }),
+  });
+  const start = { action: 'begin', service: 'feishu' };
+  assert.equal((await post(start, { cookie: '' })).status, 401);
+  assert.equal((await post(start, { cookie: '', authorization: 'Bearer ' + TOKEN })).status, 403);
+  assert.equal((await post(start, { origin: 'https://example.invalid' })).status, 403);
+  assert.equal((await post(start, { origin: '' })).status, 403);
+  assert.equal((await post(start, { 'content-type': 'text/plain' })).status, 403);
+  assert.equal((await post({ ...start, ownerGeneration: 1 })).status, 409);
+  for (const invalid of [{ ...start, service: 'other' }, { ...start, appSecret: 'forbidden' },
+    { action: 'connect' }, { action: 'remove' }, { action: 'poll', runId: '1' }]) {
+    assert.equal((await post(invalid)).status, 400);
+  }
+  held = true;
+  assert.equal((await post(start)).status, 409);
+  held = false;
+  assert.deepEqual(calls, []);
+  const state = await post({ action: 'state' });
+  assert.equal(state.body.hasSecret, false);
+  assert.equal(JSON.stringify(state.body).includes('hidden'), false);
+  const { body, headers: reply } = await post(start);
+  assert.equal(reply.get('cache-control'), 'no-store');
+  assert.equal(body.ok, true);
+  assert.equal(JSON.stringify(body).includes('hidden'), false);
+  assert.equal(new URL(body.verificationUrl).origin, 'https://open.feishu.cn');
+  const foreign = { cookie: session() };
+  const poll = { action: 'poll', runId: body.runId };
+  const cancel = { ...poll, action: 'cancel' };
+  await post(cancel, foreign);
+  assert.equal((await post(poll, foreign)).body.status, 'cancelled');
+  assert.equal((await post(poll)).body.status, 'pending');
+  await post(cancel);
+  assert.equal((await post(poll)).body.status, 'cancelled');
+  assert.deepEqual(calls, [['list', false], ['list', false]]);
+});
+
+test('settings views require a paired same-origin session and reject other owners, paths, actions and intervening holds', async t => {
+  const webAuth = createWebAuth();
+  const cookie = 'cindy_host_web=' + webAuth.exchange(webAuth.pair());
+  const headers = { host: '127.0.0.1:3456', origin: 'http://127.0.0.1:3456', 'content-type': 'application/json', cookie };
+  const owner = { dataOwnerId: 'owner', ownerGeneration: 2 };
+  let held = true;
+  let generation = 1;
+  let reads = 0;
+  let onRead = () => {};
+  const request = await withServer(t, { webAuth, isOwnerReady: () => true, readSessionOwnerStamp: () => owner,
+    profileHold: () => held, profileHoldGeneration: () => generation,
+    webSettings: { memoryList(ctx, scope, query) {
+      assert.deepEqual(ctx.owner, owner);
+      assert.equal(scope, 'user');
+      assert.equal(query, null);
+      reads++;
+      onRead();
+      return [{ title: 'fixture' }];
+    } },
+  });
+  const post = (body = {}, override = {}) => request('/api/settings/view', {
+    method: 'POST', headers: { ...headers, ...override }, body: JSON.stringify({ ...owner, view: 'memoryList', params: ['user', null], ...body }),
+  });
+  assert.equal((await post()).status, 409);
+  held = false;
+  assert.equal((await post({}, { cookie: '' })).status, 401);
+  assert.equal((await post({}, { cookie: '', authorization: 'Bearer ' + TOKEN })).status, 403);
+  assert.equal((await post({}, { origin: 'https://other.invalid' })).status, 403);
+  assert.equal((await post({ ownerGeneration: 1 })).status, 409);
+  assert.equal((await post({ path: '/tmp' })).status, 400);
+  for (const params of [undefined, {}, [42], [{ action: 'remove' }], ['a', 'b', 'c'], ['x'.repeat(4097)]]) {
+    assert.equal((await post({ params })).status, 400);
+  }
+  for (const view of ['constructor', '__proto__', 'write', 'read', 'memoryUpdate', 'memoryDelete', 'install', 'maker:pi-packages:mutate']) {
+    assert.equal((await post({ view })).status, 400);
+  }
+  assert.equal(reads, 0);
+  const result = await post();
+  assert.equal(result.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(result.body, [{ title: 'fixture' }]);
+  onRead = () => { generation++; };
+  assert.equal((await post()).status, 409);
+  onRead = () => { owner.ownerGeneration++; };
+  assert.equal((await post()).status, 409);
+  onRead = () => { throw new Error('private path'); };
+  assert.deepEqual((await post()).body, { error: 'SETTINGS_UNAVAILABLE' });
+  onRead = () => webAuth.clear();
+  assert.equal((await post()).status, 409);
+});
+
+test('storage reads require a paired same-origin session and reject other owners, paths, actions and intervening holds', async t => {
+  const webAuth = createWebAuth();
+  const cookie = 'cindy_host_web=' + webAuth.exchange(webAuth.pair());
+  const headers = { host: '127.0.0.1:3456', origin: 'http://127.0.0.1:3456', 'content-type': 'application/json', cookie };
+  const owner = { dataOwnerId: 'owner', ownerGeneration: 2 };
+  let held = true;
+  let generation = 1;
+  let reads = 0;
+  let onRead = () => {};
+  const request = await withServer(t, { webAuth, isOwnerReady: () => true, readSessionOwnerStamp: () => owner,
+    profileHold: () => held, profileHoldGeneration: () => generation,
+    webStorage: { dialogue(ctx) {
+      assert.deepEqual(ctx.owner, owner);
+      reads++;
+      onRead();
+      return { directory: '/fixture/dialogues', isCustomized: false };
+    } },
+  });
+  const post = (body = {}, override = {}) => request('/api/storage/view', {
+    method: 'POST', headers: { ...headers, ...override }, body: JSON.stringify({ ...owner, view: 'dialogue', ...body }),
+  });
+  assert.equal((await post()).status, 409);
+  held = false;
+  assert.equal((await post({}, { cookie: '' })).status, 401);
+  assert.equal((await post({}, { cookie: '', authorization: 'Bearer ' + TOKEN })).status, 403);
+  assert.equal((await post({}, { origin: 'https://other.invalid' })).status, 403);
+  assert.equal((await post({ ownerGeneration: 1 })).status, 409);
+  assert.equal((await post({ path: '/tmp' })).status, 400);
+  for (const view of ['constructor', '__proto__', 'cleanup', 'reset', 'open', 'directory:choose']) {
+    assert.equal((await post({ view })).status, 400);
+  }
+  assert.equal(reads, 0);
+  const result = await post();
+  assert.equal(result.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(result.body, { directory: '/fixture/dialogues', isCustomized: false });
+  onRead = () => { generation++; };
+  assert.equal((await post()).status, 409);
+  onRead = () => { owner.ownerGeneration++; };
+  assert.equal((await post()).status, 409);
+  onRead = () => { throw new Error('private path'); };
+  assert.deepEqual((await post()).body, { error: 'STORAGE_UNAVAILABLE' });
+  onRead = () => webAuth.clear();
+  assert.equal((await post()).status, 409);
+});
+
+test('web billing reads only projected views for the paired personal account and checks the owner again on reply', async t => {
+  const webAuth = createWebAuth();
+  const cookie = 'cindy_host_web=' + webAuth.exchange(webAuth.pair());
+  const headers = { host: '127.0.0.1:3456', origin: 'http://127.0.0.1:3456', 'content-type': 'application/json', cookie };
+  const owner = { dataOwnerId: 'owner', ownerGeneration: 2 };
+  let membership = 'personal';
+  let onRead = () => {};
+  const calls = [];
+  const webBilling = createWebBillingReads({
+    request: async (path, options) => {
+      calls.push([path, options.method ?? 'GET']);
+      onRead();
+      return { products: [], subscription: null, privateField: 'hidden' };
+    },
+    readOwnerStamp: () => owner, isOwnerBoundaryPending: () => false,
+    baseUrl: () => 'https://test.invalid', shareBaseUrl: () => undefined,
+    membershipKind: () => membership, token: () => TOKEN, now: Date.now,
+  });
+  const request = await withServer(t, { webAuth, webBilling, isOwnerReady: () => true, readSessionOwnerStamp: () => owner });
+  const post = (view, body = {}, override = {}) => request('/api/billing/view', {
+    method: 'POST', headers: { ...headers, ...override }, body: JSON.stringify({ ...owner, view, ...body }),
+  });
+  assert.equal((await post('catalog', {}, { cookie: '' })).status, 401);
+  assert.equal((await post('catalog', {}, { cookie: '', authorization: 'Bearer ' + TOKEN })).status, 403);
+  assert.equal((await post('catalog', {}, { origin: 'https://other.invalid' })).status, 403);
+  assert.equal((await post('catalog', { ownerGeneration: 1 })).status, 409);
+  assert.equal((await post('catalog', { dataOwnerId: 'other' })).status, 409);
+  assert.equal((await post('catalog', { baseUrl: 'https://other.invalid' })).status, 400);
+  for (const view of ['constructor', '__proto__', 'billing:create-subscription', 'listPaymentHistory', 'listPurchasedGiftCards']) {
+    assert.equal((await post(view)).status, 400);
+  }
+  membership = 'organization';
+  assert.equal((await post('catalog')).status, 502);
+  assert.deepEqual(calls, []);
+  membership = 'personal';
+  assert.deepEqual((await post('catalog')).body, { products: [] });
+  assert.deepEqual((await post('subscription')).body, { subscription: null });
+  assert.deepEqual(calls, [['/api/billing/catalog', 'GET'], ['/api/billing/subscription', 'GET']]);
+  onRead = () => { owner.ownerGeneration++; };
+  assert.equal((await post('catalog')).status, 409);
+  onRead = () => webAuth.clear();
+  assert.equal((await post('catalog')).status, 409);
+});
+
+test('paired web device naming exposes only self and changes the current account display name through Device Link', async t => {
+  const webAuth = createWebAuth();
+  const cookie = 'cindy_host_web=' + webAuth.exchange(webAuth.pair());
+  const headers = { host: '127.0.0.1:3456', origin: 'http://127.0.0.1:3456', 'content-type': 'application/json', cookie };
+  const owner = { dataOwnerId: 'owner', ownerGeneration: 2 };
+  const deviceId = 'host-abc';
+  const self = { deviceId, name: '', selfName: 'Default', platform: 'linux', appVersion: '1', lastSeenAt: null,
+    online: true, busy: false, remoteControlEnabled: false, privateField: 'hidden' };
+  const writes = [];
+  let held = false;
+  let beforeDispatch = () => {};
+  const upstream = async (path, options) => {
+    assert.equal(options.baseUrl, 'https://relay.invalid');
+    assert.equal(options.redactErrorDetails, true);
+    beforeDispatch();
+    options.beforeDispatch();
+    if (!options.method) {
+      assert.equal(path, '/api/device-link/devices');
+      return { devices: [{ deviceId: 'peer', name: 'Private peer' }, self] };
+    }
+    writes.push([options.method, path, options.body]);
+    self.name = options.body.name ?? self.selfName;
+    return { deviceId, name: self.name, privateField: 'hidden' };
+  };
+  const deps = { webAuth, instanceId: 'instance', isOwnerReady: () => true, readSessionOwnerStamp: () => owner,
+    webSelfDevice: () => createWebSelfDevice(upstream, 'https://relay.invalid', deviceId, () => {
+      if (held) throw new Error('held');
+    }) };
+  const closed = await withServer(t, deps);
+  const request = await withServer(t, { ...deps, webDeviceControl: true });
+  const post = (body, overrides = {}, run = request, path = '/api/device-link/self') =>
+    run(path, { method: 'POST', headers: { ...headers, ...overrides }, body: JSON.stringify(body) });
+  const read = { dataOwnerId: owner.dataOwnerId };
+  const change = { ...owner, deviceId, instanceId: 'instance', name: '  我的 Ubuntu  ' };
+  assert.equal((await post(read, {}, closed)).status, 403);
+  assert.equal((await post(change, { cookie: '' })).status, 401);
+  assert.equal((await post(change, { origin: 'https://other.invalid' })).status, 403);
+  assert.equal((await post(change, {}, request, '/api/device-link/control')).status, 400);
+  assert.equal((await post({ ...owner, instanceId: 'instance', enabled: true })).status, 400);
+  for (const name of ['', 0, '   ', 'a\nb', 'x'.repeat(65), {}, undefined]) {
+    assert.equal((await post({ ...change, name })).status, 400);
+  }
+  for (const stale of [{ dataOwnerId: 'other' }, { ownerGeneration: 1 }, { instanceId: 'old' }, { deviceId: 'peer' }]) {
+    assert.equal((await post({ ...change, ...stale })).status, 409);
+  }
+  assert.deepEqual((await post(read)).body, { instanceId: 'instance', ownerGeneration: 2,
+    device: { deviceId, name: 'Default', platform: 'linux', appVersion: '1', lastSeenAt: null,
+      isSelf: true, online: true, busy: false, remoteControlEnabled: false, controlEnabled: true } });
+  held = true;
+  assert.equal((await post(change)).status, 409);
+  held = false;
+  assert.deepEqual(writes, []);
+  assert.deepEqual((await post(change)).body.device, { deviceId, name: '我的 Ubuntu' });
+  assert.equal((await post(read)).body.device.name, '我的 Ubuntu');
+  assert.equal((await post({ ...change, name: null })).body.device.name, 'Default');
+  beforeDispatch = () => { owner.ownerGeneration++; };
+  assert.equal((await post(change)).status, 409);
+  assert.deepEqual(writes, [['PATCH', '/api/device-link/devices/host-abc', { name: '我的 Ubuntu' }],
+    ['PATCH', '/api/device-link/devices/host-abc', { name: null }]]);
+});
+
+test('paired web controls are opt-in, same-origin and bound to a current Host and account', async t => {
+  const webAuth = createWebAuth();
+  const cookie = 'cindy_host_web=' + webAuth.exchange(webAuth.pair());
+  const calls = [];
+  const owner = { dataOwnerId: 'owner-1', ownerGeneration: 3 };
+  const deps = {
+    webAuth, instanceId: 'live', isOwnerReady: () => true, readSessionOwnerStamp: () => owner,
+    remoteControl: async (action, args) => {
+      calls.push([action, args]);
+      return { enabled: action === 'enable', status: action === 'enable' ? 'connecting' : 'stopped',
+        issue: null, controllers: [], pending: action === 'disable', privateField: 'not-for-browser' };
+    },
+  };
+  const closed = await withServer(t, deps);
+  const request = await withServer(t, { ...deps, webDeviceControl: true });
+  const path = '/api/device-link/control';
+  const origin = 'http://127.0.0.1:3456';
+  const headers = { host: '127.0.0.1:3456', origin, 'content-type': 'application/json', cookie };
+  const read = { dataOwnerId: owner.dataOwnerId };
+  const on = { ...owner, instanceId: 'live', enabled: true };
+  const post = (body, changes = {}, run = request) => run(path, {
+    method: 'POST', headers: { ...headers, ...changes }, body: JSON.stringify(body),
+  });
+  assert.equal((await post(on, {}, closed)).status, 403);
+  assert.equal((await post(on, { cookie: '' })).status, 401);
+  assert.equal((await post(on, { cookie: '', authorization: 'Bearer ' + TOKEN })).status, 403);
+  assert.equal((await post(on, { origin: 'http://localhost:3456' })).status, 403);
+  assert.equal((await post(on, { origin: '' })).status, 403);
+  assert.equal((await post(on, { 'content-type': 'text/plain' })).status, 403);
+  assert.equal((await post({ ...on, enabled: 'false' })).status, 400);
+  assert.equal((await post({ ...on, action: 'ssh-access-on' })).status, 400);
+  assert.equal((await post({ ...read, enabled: true })).status, 400);
+  assert.equal((await post({ ...on, instanceId: 'stale' })).status, 409);
+  assert.equal((await post({ ...on, ownerGeneration: 2 })).status, 409);
+  assert.equal((await post({ dataOwnerId: 'owner-2' })).status, 409);
+  assert.equal((await request('/control/remote', { method: 'POST', headers, body: JSON.stringify(on) })).status, 401);
+  assert.deepEqual(calls, []);
+  const first = await post(read);
+  assert.equal(first.status, 200);
+  assert.equal(first.body.instanceId, 'live');
+  assert.equal(first.body.ownerGeneration, 3);
+  assert.equal(first.body.remoteControlEnabled, false);
+  assert.equal(first.body.privateField, undefined);
+  const enabled = await post(on);
+  assert.equal(enabled.body.remoteControlEnabled, true);
+  assert.equal(enabled.body.linkStatus, 'connecting');
+  const disabled = await post({ ...on, enabled: false });
+  assert.equal(disabled.body.remoteControlEnabled, false);
+  assert.equal(disabled.body.pending, true);
+  assert.deepEqual(calls, [['status', {}], ['enable', {}], ['disable', {}]]);
+  webAuth.clear();
+  assert.equal((await post(on)).status, 401);
 });
 
 test('remote control changes require the local profile bearer and current instance', async t => {

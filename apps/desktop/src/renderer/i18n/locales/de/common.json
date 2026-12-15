@@ -1290,6 +1290,7 @@
     "attentionCount": "Aufgaben, die Aufmerksamkeit benötigen: {{count}}"
   },
   "remoteDesktop": {
+    "headlessUnavailable": "Dieser Host hat keinen grafischen Desktop zum Teilen.",
     "windowsTitle": "Steuerung des Sperrbildschirms",
     "windowsready": "Für diesen Cindy-Prozess aktiviert. Für den Neustart von Cindy ist erneut eine Administratorberechtigung erforderlich.",
     "windowsmissing": "Steuerung des Sperrbildschirms und von Administratorabfragen erlauben. Eine Administratorautorisierung ist erforderlich.",
@@ -2132,6 +2133,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "Verwende für diese Aktion die Cindy-Desktop-App.",
+    "browserReadOnly": "Diese Ansicht ist im Browser schreibgeschützt. Nutze für Änderungen die Cindy-Desktop-App.",
+    "browserLogs": "Führe diesen Befehl im Ubuntu-Terminal aus, um die Dienstprotokolle zu sehen.",
     "newChatDefaults": {
       "followLast": "Letzte Auswahl verwenden",
       "title": "Standardberechtigung für neue Aufgaben"
@@ -3363,6 +3367,7 @@
         "databaseSectionTitle": "Datenbank",
         "overviewTitle": "Übersicht über lokalen Speicher",
         "overviewDescription": "Deine Datenbank und dein Mediencache bleiben auf diesem Computer. Cindy löscht deinen Verlauf nicht automatisch.",
+        "browserHint": "Hier sehen Sie Speicherbelegung und Ordner des Hosts. Im Browser können Sie keine Dateien löschen oder Ordner ändern.",
         "locationsSectionTitle": "Speicherorte",
         "locationsSectionHint": "Änderungen gelten nur für neu erstellte Inhalte",
         "databaseThresholdStatus": "Datenbank bei {{percent}} % des Erinnerungsschwellenwerts ({{threshold}} G)",
@@ -3550,6 +3555,7 @@
     "voiceInput": {
       "title": "Sprache",
       "description": "Globale Sprachgespräche, gemeinsame Erkennung (Mikrofon, Sprache, Stimmabdruck, Wörterbuch) und Diktat einrichten.",
+      "browserHint": "Hier siehst du die Spracheinstellungen, das Wörterbuch und den Transkriptionsverlauf dieses Hosts. Für Mikrofon, Sprachgespräche und Änderungen öffne in der Cindy-Desktop-App Einstellungen → Spracheingabe.",
       "saveFailed": "Spracheingabe-Einstellungen konnten nicht gespeichert werden: {{message}}",
       "sections": {
         "serviceSource": "Dienstquelle",
@@ -3802,6 +3808,7 @@
             }
           },
           "editAriaLabel": "Wörterbucheintrag bearbeiten",
+          "noSearchResults": "Keine passenden Einträge.",
           "emptyAll": "Noch keine Wörterbucheinträge.",
           "emptyManual": "Noch keine manuell hinzugefügten Begriffe.",
           "emptyAutomatic": "Noch keine automatisch hinzugefügten Begriffe.",
@@ -8536,6 +8543,7 @@
           "toastFailed": "Das Update konnte nicht angefordert werden. Versuchen Sie es später erneut."
         }
       },
+      "hostPowerUnavailable": "Dieser Host unterstützt keine Energieverwaltung. Ruhezustand und Neustart per Fernzugriff sind nicht verfügbar.",
       "remotePowerControl": "Ruhezustand und Neustart aus der Ferne erlauben",
       "remotePowerControlHint": "Andere Geräte deines Kontos können diesen Computer nach Bestätigung in den Ruhezustand versetzen oder neu starten. Wake-on-LAN braucht diese Option nicht.",
       "wol": {
@@ -24895,6 +24903,8 @@
     "sidebar": "Guthaben und Tarife",
     "settings": {
       "title": "Nutzung und Abrechnung",
+      "browserHint": "Hier siehst du Tarife und Guthaben. Zum Kauf oder Verwalten eines Tarifs melde dich mit demselben Konto in der Cindy-Desktop-App an und gehe zu Einstellungen → Modellanbieter.",
+      "openDesktop": "Cindy-Desktop-App öffnen",
       "supportHint": "Gibt es ein Problem? Wende dich für Hilfe an {{email}}.",
       "subscriptionCard": {
         "title": "Aktueller Tarif",

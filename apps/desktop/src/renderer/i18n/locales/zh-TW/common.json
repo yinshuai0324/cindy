@@ -1278,6 +1278,7 @@
     "attentionCount": "需要關注的任務：{{count}}"
   },
   "remoteDesktop": {
+    "headlessUnavailable": "目前的 Host 沒有可供分享的圖形桌面。",
     "windowsTitle": "鎖定畫面控制",
     "windowsready": "已為本次執行的 Cindy 啟用。重新啟動 Cindy 後需要再次由管理員授權。",
     "windowsmissing": "允許操作鎖定畫面和管理員提示，需要管理員授權。",
@@ -2094,6 +2095,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "這項操作需要在 Cindy 桌面端完成。",
+    "browserReadOnly": "網頁僅供檢視。若要修改這些設定，請使用 Cindy 桌面端。",
+    "browserLogs": "請在 Ubuntu 終端機執行下列指令查看服務日誌。",
     "newChatDefaults": {
       "followLast": "沿用上次選擇",
       "title": "新任務預設權限"
@@ -3325,6 +3329,7 @@
         "databaseSectionTitle": "資料庫",
         "overviewTitle": "本機儲存空間",
         "overviewDescription": "資料庫和媒體快取保存在這台電腦上，Cindy 不會自動刪除歷史記錄。",
+        "browserHint": "這裡顯示主機上的儲存空間用量與目錄。網頁僅供檢視，無法清理檔案或變更目錄。",
         "locationsSectionTitle": "儲存位置",
         "locationsSectionHint": "變更僅套用於之後新建的內容",
         "databaseThresholdStatus": "資料庫已達提醒閾值的 {{percent}}%（閾值 {{threshold}} G）",
@@ -3512,6 +3517,7 @@
     "voiceInput": {
       "title": "語音",
       "description": "設定全域語音對話、共用辨識能力（麥克風、語言、聲紋、詞典）與語音聽寫偏好。",
+      "browserHint": "網頁可檢視這台主機的語音偏好、詞典和辨識記錄。如要使用麥克風、進行語音對話或修改設定，請在 Cindy 桌面版開啟「設定 → 語音」。",
       "saveFailed": "語音輸入設定儲存失敗：{{message}}",
       "sections": {
         "serviceSource": "服務來源",
@@ -3764,6 +3770,7 @@
             }
           },
           "editAriaLabel": "編輯詞典條目",
+          "noSearchResults": "沒有符合的詞條。",
           "emptyAll": "還沒有詞典條目。",
           "emptyManual": "還沒有手動新增的詞。",
           "emptyAutomatic": "還沒有自動新增的詞。",
@@ -8474,6 +8481,7 @@
           "toastFailed": "未能送出更新，請稍後重試。"
         }
       },
+      "hostPowerUnavailable": "目前的 Host 不提供系統電源管理，無法遠端睡眠或重新啟動。",
       "remotePowerControl": "允許遠端休眠與重新啟動",
       "remotePowerControlHint": "同帳號的其他裝置經二次確認，可讓本機休眠或重新啟動。遠端喚醒（WOL）不需要此項。",
       "wol": {
@@ -24752,6 +24760,8 @@
     "sidebar": "餘額與訂閱",
     "settings": {
       "title": "用量和計費",
+      "browserHint": "網頁可查看方案和餘額。如要購買或管理方案，請在 Cindy 桌面版登入同一帳號，前往「設定 → 模型供應商」。",
+      "openDesktop": "開啟 Cindy 桌面版",
       "supportHint": "遇到問題？可透過 {{email}} 尋求協助。",
       "subscriptionCard": {
         "title": "目前方案",

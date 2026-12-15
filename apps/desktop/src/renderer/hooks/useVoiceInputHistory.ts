@@ -9,7 +9,8 @@ export type { VoiceInputHistoryEntry };
 
 export function getVoiceInputHistory(limit?: number): VoiceInputHistoryEntry[] {
   try {
-    return window.electronAPI.voiceInput.getHistory(limit);
+    const history = window.electronAPI.voiceInput.getHistory(limit);
+    return Array.isArray(history) ? history : [];
   } catch {
     return [];
   }
@@ -17,7 +18,8 @@ export function getVoiceInputHistory(limit?: number): VoiceInputHistoryEntry[] {
 
 export function getVoiceInputHistoryForRefinement(): VoiceInputHistoryEntry[] {
   try {
-    return window.electronAPI.voiceInput.getHistoryForRefinement();
+    const history = window.electronAPI.voiceInput.getHistoryForRefinement();
+    return Array.isArray(history) ? history : [];
   } catch {
     return [];
   }
@@ -54,7 +56,7 @@ export function useVoiceInputHistory(): {
   );
 
   const syncFromSnapshot = useCallback((snapshot?: VoiceInputDataSnapshot) => {
-    setEntries(snapshot?.history ?? getVoiceInputHistory());
+    setEntries(Array.isArray(snapshot?.history) ? snapshot.history : getVoiceInputHistory());
   }, []);
 
   const deleteEntry = useCallback((id: string) => {

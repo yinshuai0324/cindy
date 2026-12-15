@@ -52,8 +52,10 @@ function relativeDirectory(root: string, directory: string): string | null {
   return relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative) ? null : relative;
 }
 
+type LocationContext = Pick<HostIpcHandlerContext, 'owner' | 'signal'>;
+
 export function createOwnerLocationReaders({ ownerLocations: deps }: OwnerLocationReadsDeps) {
-  async function capture(ctx: HostIpcHandlerContext) {
+  async function capture(ctx: LocationContext) {
     const ownerId = ctx.owner.dataOwnerId;
     const db = getCurrentDbClientSnapshot();
     if (!ownerId || !db || db.userId !== ownerId) throwIpcError('PRECONDITION_FAILED', 'Account storage is not ready');
@@ -189,8 +191,8 @@ export function createOwnerLocationReaders({ ownerLocations: deps }: OwnerLocati
     return result ? { ...result, source: inferred ? 'inferred' : 'default' } : invalid();
   }
 
-  const read = <T>(run: (scope: Scope, args: readonly unknown[]) => Promise<T>): HostIpcBinding =>
-    async (args, ctx) => {
+  const read = <T>(run: (scope: Scope, args: readonly unknown[]) => Promise<T>) =>
+    async (args: readonly unknown[], ctx: LocationContext) => {
       const scope = await capture(ctx);
       const result = await run(scope, args);
       scope.assertDb();
@@ -201,8 +203,21 @@ export function createOwnerLocationReaders({ ownerLocations: deps }: OwnerLocati
     const { directory, isCustomized } = await workspace(scope, kind);
     return { directory, isCustomized };
   });
+  const locations = {
+    dialogue: workspaceHandler('dialogue'),
+    buddy: workspaceHandler('buddy'),
+    projects: read(scope => projectsRoot(scope)),
+    exports: read(async (scope): Promise<TaskExportDirectoryState> => {
+      const data = await settings(scope, 'task-export-settings.json');
+      if (!data) return { path: null, exists: false, unreadable: true };
+      if (data.directory == null && data.realPath == null) return { path: null, exists: false, unreadable: false };
+      const checked = isAbsoluteDirectorySetting(data.realPath)
+        ? await checkDirectory(data.directory, scope, data.realPath) : null;
+      return checked ? { ...checked, unreadable: false } : { path: null, exists: false, unreadable: true };
+    }),
+  };
   const bindings: Record<string, HostIpcBinding> = {
-    'buddy-workspace:get': workspaceHandler('buddy'),
+    'buddy-workspace:get': locations.buddy,
     'create-project-from-task:prepare': read(async (scope, [id]) => {
       const [task] = await scope.db.drizzle.select({
         title: sessions.title, workingDir: sessions.workingDir, workspaceKind: sessions.workspaceKind,
@@ -224,24 +239,17 @@ export function createOwnerLocationReaders({ ownerLocations: deps }: OwnerLocati
       }
       return { suggestedName: suggestProjectFolderName(task.title), root, movesFiles };
     }),
-    'dialogue-workspace:get': workspaceHandler('dialogue'),
+    'dialogue-workspace:get': locations.dialogue,
     'profile:get-state': async (_args, ctx) => {
       const user = await deps.getAccountUser(ctx);
       if (!user || user.id !== ctx.owner.dataOwnerId) throwIpcError('PERMISSION_DENIED', 'Profile requires a Cindy account');
       return { name: user.name, avatarUrl: user.avatar };
     },
-    'projects-root:get': read(scope => projectsRoot(scope)),
-    'task-export-directory:get': read(async (scope): Promise<TaskExportDirectoryState> => {
-      const data = await settings(scope, 'task-export-settings.json');
-      if (!data) return { path: null, exists: false, unreadable: true };
-      if (data.directory == null && data.realPath == null) return { path: null, exists: false, unreadable: false };
-      const checked = isAbsoluteDirectorySetting(data.realPath)
-        ? await checkDirectory(data.directory, scope, data.realPath) : null;
-      return checked ? { ...checked, unreadable: false } : { path: null, exists: false, unreadable: true };
-    }),
+    'projects-root:get': locations.projects,
+    'task-export-directory:get': locations.exports,
   };
   return {
-    bindings,
+    bindings, locations,
     async projectReset(ctx: HostIpcHandlerContext, kind: 'buddy' | 'dialogue' | null) {
       const scope = await capture(ctx);
       if (!kind) return projectsRoot(scope, true);

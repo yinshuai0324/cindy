@@ -61,3 +61,17 @@ describe('RemotePowerControlSetting', () => {
     expect(screen.queryByRole('switch')).toBeNull();
   });
 });
+
+it('explains why a headless web Host cannot manage power', async () => {
+  vi.stubGlobal('__CINDY_HOST_WEB__', true);
+  const { setRemotePowerControlEnabled } = install();
+  try {
+    render(<RemotePowerControlSetting />);
+    await act(async () => {});
+    expect((screen.getByRole('switch') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('settings.devices.hostPowerUnavailable')).toBeTruthy();
+    expect(setRemotePowerControlEnabled).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

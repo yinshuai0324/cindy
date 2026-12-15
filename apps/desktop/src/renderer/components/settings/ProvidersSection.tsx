@@ -914,6 +914,9 @@ function DetailHeader({
       >
         {shownDetail && <div className="px-5 pb-4">{shownDetail}</div>}
         {provider?.subscriptionFastPolicy && can('modelSettings') && <div className="px-5 pb-4"><SubscriptionFastSetting key={provider.id} provider={provider} deviceId={target.kind === 'remote' ? target.deviceId : undefined} /></div>}
+        {subscriptionKind && target.kind === 'local' && target.browser && (
+          <p className="px-5 pb-4 text-13 text-[var(--text-secondary)]">{t('settings.browserReadOnly')}</p>
+        )}
         {accountList && subscriptionPool && subscriptionKind && (
           <SubscriptionAccountsSection
             key={subscriptionPool}
@@ -1862,7 +1865,7 @@ function XdGatewayHeader({
   provider?: ProviderView;
   onChanged: () => void;
 }) {
-  const { api: pageApi, hooks: pageHooks, can, DeviceCredit } = useProvidersPageSource();
+  const { api: pageApi, hooks: pageHooks, can, DeviceCredit, target } = useProvidersPageSource();
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { confirm } = useConfirmDialog();
@@ -1891,7 +1894,8 @@ function XdGatewayHeader({
     quotaUnlimited: quota.unlimited,
     loading: billingAccessible ? credit.loading : quota.loading,
   });
-  const primaryAction = pageHooks.useXdAssetPrimaryAction(cindyCredit && assetState.kind === 'balance');
+  const browserBilling = target.kind === 'local' && target.browser;
+  const primaryAction = pageHooks.useXdAssetPrimaryAction(cindyCredit && assetState.kind === 'balance' && !browserBilling);
   const refreshAccount = billingAccessible ? credit.refresh : quota.refresh;
 
   const serverManaged = can('cindyAccess') && syncStatus.state === 'ok' && syncStatus.source === 'server';
@@ -2140,7 +2144,12 @@ function XdGatewayHeader({
                 label={t('settings.providers.xd.asset.viewUsage')}
                 onClick={() => goToBilling()}
               />
-              {primaryAction === 'buy-plan' ? (
+              {browserBilling ? (
+                <CtaPillButton
+                  label={t('billing.settings.subscriptionCard.action')}
+                  onClick={() => goToBilling()}
+                />
+              ) : primaryAction === 'buy-plan' ? (
                 <CtaPillButton
                   label={t('settings.providers.xd.asset.buyPlan')}
                   onClick={() => goToBilling('subscribe')}
@@ -3948,6 +3957,9 @@ export function ProvidersSection({ routing = false, onRoutingChange }: {
             <Activity mode={effectiveRouting ? 'visible' : 'hidden'}>
               <div ref={routingPaneRef} id="settings-panel-model-groups" data-testid="provider-routing-pane" className="min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-5">
                 <Suspense fallback={<div role="status" className="py-1 text-13 leading-[1.5] text-[var(--text-secondary)]">{t('ccAgent.common.loading')}</div>}>
+                  {target.kind === 'local' && target.browser && (
+                    <p className="mb-3 text-13 text-[var(--text-secondary)]">{t('settings.browserReadOnly')}</p>
+                  )}
                   <ModelGroupsSection hideAccounts={hideAccounts} scrollRef={routingPaneRef} focusProvider={routingFocus} focusRoute={routingRouteFocus}
                     focusBuddyDevice={routingBuddyFocus} providerOpener={providerOpener} taskRouteIndex={taskRouteIndex} />
                 </Suspense>

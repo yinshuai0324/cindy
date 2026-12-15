@@ -56,6 +56,7 @@ export function RemoteAgentLimitsSection({
     try {
       const next = await providerShareManagementCommand({ action: 'get-run-limits' }, deviceId);
       if (seq !== sequence.current || !isDataOwnerGenerationCurrent(owner)) return;
+      if (!next?.value) throw new Error('INVALID_RUN_LIMITS');
       setView(next);
       setErrorKey(null);
     } catch (error) {

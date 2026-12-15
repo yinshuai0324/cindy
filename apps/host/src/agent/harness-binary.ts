@@ -8,13 +8,13 @@ import { resolveSelectedPiBinary } from '../../../desktop/src/main/agent-binarie
 
 export interface HarnessBinary {
   binaryPath: string | null;
-  error?: 'pi_selection_invalid';
+  error?: 'pi_selection_invalid' | 'configured_binary_invalid';
 }
 
 function isExecutableFile(candidate: string): boolean {
   try {
     fs.accessSync(candidate, fs.constants.X_OK);
-    return true;
+    return fs.statSync(candidate).isFile();
   } catch {
     return false;
   }
@@ -22,8 +22,15 @@ function isExecutableFile(candidate: string): boolean {
 
 export async function resolveHarnessBinaryPath(
   kind: AgentBinaryKind,
-  options: { userDataDir: string; bundledCandidates: readonly string[] },
+  options: { userDataDir: string; bundledCandidates: readonly string[]; configuredPath?: string },
 ): Promise<HarnessBinary> {
+  if (kind !== 'pi' && options.configuredPath !== undefined) {
+    const binaryPath = options.configuredPath;
+    if (!path.isAbsolute(binaryPath) || !isExecutableFile(binaryPath) || !await probeBinaryVersion(binaryPath)) {
+      return { binaryPath: null, error: 'configured_binary_invalid' };
+    }
+    return { binaryPath };
+  }
   const layout = AGENT_BINARY_LAYOUT[kind];
   const installRoot = path.join(options.userDataDir, layout.installSubdir);
   if (kind === 'pi') {
@@ -62,7 +69,8 @@ export interface HostHarnessBinaries {
 export function createHostHarnessBinaries(ports: {
   userDataDir: () => string;
   harnessRoot: () => string;
-  onUnavailable: (kind: AgentBinaryKind, error: 'pi_selection_invalid') => void;
+  configuredPaths?: Partial<Record<Exclude<AgentBinaryKind, 'pi'>, string>>;
+  onUnavailable: (kind: AgentBinaryKind, error: NonNullable<HarnessBinary['error']>) => void;
 }): HostHarnessBinaries {
   let chosen: Record<AgentBinaryKind, HarnessBinary> | null = null;
   return {
@@ -72,6 +80,7 @@ export function createHostHarnessBinaries(ports: {
         const resolved = await resolveHarnessBinaryPath(kind, {
           userDataDir: ports.userDataDir(),
           bundledCandidates: [bundledHarnessBinary(kind, ports.harnessRoot())],
+          configuredPath: kind === 'pi' ? undefined : ports.configuredPaths?.[kind],
         });
         if (resolved.error) ports.onUnavailable(kind, resolved.error);
         return [kind, resolved] as const;
@@ -87,6 +96,8 @@ export function createHostHarnessBinaries(ports: {
           const binary = current[kind].binaryPath;
           return [kind, binary !== null && isExecutableFile(binary)];
         }
+        const configured = kind === 'pi' ? undefined : ports.configuredPaths?.[kind];
+        if (configured !== undefined) return [kind, path.isAbsolute(configured) && isExecutableFile(configured)];
         const status = readCachedBinaryStatus({
           kind,
           isPackaged: false,

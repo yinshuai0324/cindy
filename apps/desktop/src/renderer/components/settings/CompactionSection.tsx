@@ -1,3 +1,4 @@
+import { isBrowserHostClient } from '@/lib/isBrowserHostClient';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -43,7 +44,7 @@ function CodexCompactionCard() {
     <CodexCompactionCardView
       enabled={state?.enabled ?? true}
       isCustomized={state?.isCustomized ?? false}
-      disabled={pending || !state}
+      disabled={pending || !state || isBrowserHostClient()}
       onChange={value => void save(value)}
       onReset={() => void save(null)}
     />

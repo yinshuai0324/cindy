@@ -339,6 +339,7 @@ export function StorageOverviewView({
 }
 
 export function StorageManagementCard() {
+  const browser = window.electronAPI.hostConnection?.client === 'browser';
   const { t } = useTranslation();
   const { confirm } = useConfirmDialog();
   const [stats, setStats] = useState<StatsResult | null>(null);
@@ -363,13 +364,21 @@ export function StorageManagementCard() {
     setStatsRefreshing(true);
     try {
       const databaseApi = window.electronAPI.localDb?.databaseSizeWarning;
-      const [mediaResult, databaseResult] = await Promise.allSettled([
+      const [mediaResult, databaseResult, settings] = await Promise.allSettled([
         window.electronAPI.cindyMediaStorage.stats(),
         databaseApi?.measure?.() ?? databaseApi?.getStatus?.() ?? Promise.resolve({ databaseBytes: null }),
+        browser ? databaseApi?.getSettings?.() : undefined,
       ]);
-      const mediaSucceeded = mediaResult.status === 'fulfilled' && mediaResult.value.success;
+      if (browser) {
+        const warning = settings.status === 'fulfilled' ? settings.value : undefined;
+        setWarningThresholdGiB(warning && !warning.disabled ? warning.thresholdGiB : 0);
+      }
+      const mediaSucceeded = mediaResult.status === 'fulfilled' && mediaResult.value?.success
+        && Number.isFinite(mediaResult.value.blobs?.totalBytes)
+        && Number.isFinite(mediaResult.value.fixedCaches?.legacyImages?.bytes)
+        && Number.isFinite(mediaResult.value.fixedCaches?.chatAttachments?.bytes);
       const databaseSucceeded =
-        databaseResult.status === 'fulfilled' && databaseResult.value.databaseBytes !== null;
+        databaseResult.status === 'fulfilled' && Number.isFinite(databaseResult.value?.databaseBytes);
       setStats(mediaSucceeded ? mediaResult.value : null);
       setDatabaseBytes(databaseSucceeded ? databaseResult.value.databaseBytes : null);
       setStatsFailed(!mediaSucceeded || !databaseSucceeded);
@@ -512,20 +521,61 @@ export function StorageManagementCard() {
   const mediaBytes = stats?.success ? stats.blobs.totalBytes : null;
   const fixedCaches = stats?.success ? stats.fixedCaches : null;
 
+  const overview = (
+    <SettingsSection>
+      <StorageOverviewView
+        databaseBytes={databaseBytes}
+        mediaBytes={mediaBytes}
+        legacyImagesBytes={fixedCaches?.legacyImages.bytes ?? null}
+        chatAttachmentsBytes={fixedCaches?.chatAttachments.bytes ?? null}
+        warningThresholdGiB={warningThresholdGiB}
+        statsFailed={statsFailed}
+        refreshing={statsRefreshing}
+        onRefresh={() => void refreshStats()}
+      />
+    </SettingsSection>
+  );
+  const locations = (
+    <SettingsSection
+      title={t(storageManagementCardSettings.aboutStorageLocationsSectionTitle.titleKey)}
+      titleId={storageManagementCardSettings.aboutStorageLocationsSectionTitle.targetId}
+      action={!browser && (
+        <span className="text-11 text-[var(--settings-section-sublabel)]">
+          {t(storageManagementCardSettings.aboutStorageLocationsSectionTitle.descriptionKey)}
+        </span>
+      )}
+    >
+      <SettingsCard>
+        <DialogueDirectorySection />
+        <BuddyWorkspaceDirectorySection />
+        <ProjectsRootSection />
+        <TaskExportDirectorySection />
+      </SettingsCard>
+    </SettingsSection>
+  );
+
+  if (browser) {
+    return (
+      <StorageSectionFrame description={t('settings.about.storage.browserHint')}>
+        {overview}
+        {stats?.remoteMedia && (
+          <SettingsCard>
+            <SettingsRow
+              id={storageManagementCardSettings.aboutStorageRemoteMediaLabel.targetId}
+              title={t(storageManagementCardSettings.aboutStorageRemoteMediaLabel.titleKey)}
+              hint={t(storageManagementCardSettings.aboutStorageRemoteMediaLabel.descriptionKey)}
+              trailing={formatBytes(stats.remoteMedia.bytes)}
+            />
+          </SettingsCard>
+        )}
+        {locations}
+      </StorageSectionFrame>
+    );
+  }
+
   return (
     <StorageSectionFrame>
-      <SettingsSection>
-        <StorageOverviewView
-          databaseBytes={databaseBytes}
-          mediaBytes={mediaBytes}
-          legacyImagesBytes={fixedCaches?.legacyImages.bytes ?? null}
-          chatAttachmentsBytes={fixedCaches?.chatAttachments.bytes ?? null}
-          warningThresholdGiB={warningThresholdGiB}
-          statsFailed={statsFailed}
-          refreshing={statsRefreshing}
-          onRefresh={() => void refreshStats()}
-        />
-      </SettingsSection>
+      {overview}
 
       <SettingsSection
         title={t(storageManagementCardSettings.aboutStorageMediaSectionTitle.titleKey)}
@@ -606,22 +656,7 @@ export function StorageManagementCard() {
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection
-        title={t(storageManagementCardSettings.aboutStorageLocationsSectionTitle.titleKey)}
-        titleId={storageManagementCardSettings.aboutStorageLocationsSectionTitle.targetId}
-        action={
-          <span className="text-11 text-[var(--settings-section-sublabel)]">
-            {t(storageManagementCardSettings.aboutStorageLocationsSectionTitle.descriptionKey)}
-          </span>
-        }
-      >
-        <SettingsCard>
-          <DialogueDirectorySection />
-          <BuddyWorkspaceDirectorySection />
-          <ProjectsRootSection />
-          <TaskExportDirectorySection />
-        </SettingsCard>
-      </SettingsSection>
+      {locations}
 
       <TaskManagementSection />
 

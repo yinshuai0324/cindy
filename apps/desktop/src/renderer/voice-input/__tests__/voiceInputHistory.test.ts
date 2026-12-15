@@ -53,6 +53,16 @@ beforeEach(() => {
 });
 
 describe('voice input history retention', () => {
+  it('keeps the history view usable with a legacy asynchronous browser bridge', async () => {
+    const { getVoiceInputHistory, getVoiceInputHistoryForRefinement } = await import('@/hooks/useVoiceInputHistory');
+    Object.assign(window.electronAPI.voiceInput, {
+      getHistory: async () => [],
+      getHistoryForRefinement: async () => [],
+    });
+    expect(getVoiceInputHistory().slice(0, 10)).toEqual([]);
+    expect(getVoiceInputHistoryForRefinement()).toEqual([]);
+  });
+
   it('keeps accumulating history below the context compaction threshold', async () => {
     const { getVoiceInputHistory, recordVoiceInputHistory } = await import('@/hooks/useVoiceInputHistory');
 

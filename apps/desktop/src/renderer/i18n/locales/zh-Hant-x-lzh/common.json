@@ -1278,6 +1278,7 @@
     "attentionCount": "待察之差事：{{count}}"
   },
   "remoteDesktop": {
+    "headlessUnavailable": "此 Host 無圖形桌面可共享。",
     "windowsTitle": "鎖屏操控",
     "windowsready": "已為此番執行之 Cindy 啟用。重啟 Cindy 後，須再由管理員授權。",
     "windowsmissing": "許操作鎖定畫面與管理員提示，須管理員授權。",
@@ -2094,6 +2095,9 @@
     }
   },
   "settings": {
+    "desktopRequired": "此事須於 Cindy 桌面端為之。",
+    "browserReadOnly": "網頁僅可閱覽。欲更此設定，請用 Cindy 桌面端。",
+    "browserLogs": "請於 Ubuntu 終端行下令以覽服務日誌。",
     "newChatDefaults": {
       "followLast": "沿用前選",
       "title": "新差事預設權柄"
@@ -3325,6 +3329,7 @@
         "databaseSectionTitle": "資料庫",
         "overviewTitle": "此機儲存",
         "overviewDescription": "資料庫與媒體快取皆存於此機，Cindy 不自刪歷史記錄。",
+        "browserHint": "此為主機所用空間及目錄。網頁僅供查閱，不可清理檔案或改易目錄。",
         "locationsSectionTitle": "儲存之所",
         "locationsSectionHint": "更改唯及嗣後新建之物",
         "databaseThresholdStatus": "庫容已及警閾之 {{percent}}%（閾 {{threshold}} G）",
@@ -3512,6 +3517,7 @@
     "voiceInput": {
       "title": "聲語",
       "description": "設全域語音對談、共參辨識（麥克風、語言、聲紋、詞典）及語音聽寫所好。",
+      "browserHint": "此頁可覽本機語音所設、詞典及識音舊錄。欲用麥克風、以聲交談或更易所設，請於 Cindy 桌面版啟「設定 → 語音」。",
       "saveFailed": "語音輸入之設未能存：{{message}}",
       "sections": {
         "serviceSource": "服務之源",
@@ -3764,6 +3770,7 @@
             }
           },
           "editAriaLabel": "修詞典條目",
+          "noSearchResults": "未見相合之詞。",
           "emptyAll": "詞典尚空，候君落筆。",
           "emptyManual": "尚無手增之詞。",
           "emptyAutomatic": "尚無自增之詞。",
@@ -8474,6 +8481,7 @@
           "toastFailed": "未能遞出更新之請，請稍後重試。"
         }
       },
+      "hostPowerUnavailable": "此 Host 不掌系統電源，故不可遙令休眠或重啟。",
       "remotePowerControl": "允許遠端休眠與重新啟動",
       "remotePowerControlHint": "同帳號他器經二次確認，可令此機休眠或重啟。遠端喚醒（WOL）無須此項。",
       "wol": {
@@ -24752,6 +24760,8 @@
     "sidebar": "餘資與訂閱",
     "settings": {
       "title": "耗用與計費",
+      "browserHint": "網頁可覽諸方案及餘額。欲購置或更易方案，請以同一帳號登入 Cindy 桌面版，至「設定 → 模型供應商」。",
+      "openDesktop": "啟 Cindy 桌面版",
       "supportHint": "若有所困，可致函 {{email}} 求助。",
       "subscriptionCard": {
         "title": "今之套餐",
